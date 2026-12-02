@@ -222,6 +222,7 @@
   .slider::before { content: ""; position: absolute; width: 20px; height: 20px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; }
   .switch input:checked + .slider { background: var(--accent); }
   .switch input:checked + .slider::before { transform: translateX(20px); }
+  .switch input:focus-visible + .slider { outline: 2px solid var(--text); outline-offset: 3px; }
   .danger { color: #e0605a; background: none; border: none; font-weight: 600; font-size: 14px; padding: 14px 0 0; }
 
   @media (max-height: 640px) { .key { height: 50px; } header { height: 48px; } }
@@ -322,6 +323,8 @@
       <label class="switch"><input type="checkbox" id="set-light"><span class="slider"></span></label></div>
     <div class="setting"><div><b>High contrast</b><small>Color-blind friendly orange and blue</small></div>
       <label class="switch"><input type="checkbox" id="set-cb"><span class="slider"></span></label></div>
+    <div class="setting"><div><b id="nsfw-label">NSFW</b><small id="nsfw-help">Allow swear words and slurs as answers in new solo games</small></div>
+      <label class="switch"><input type="checkbox" id="set-nsfw" aria-labelledby="nsfw-label" aria-describedby="nsfw-help"><span class="slider"></span></label></div>
     <div class="setting"><div><b>Word bank</b><small id="bank-info"></small></div></div>
     <button class="danger" id="reset-stats">Reset statistics</button>
   </div>
@@ -358,7 +361,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
-ANSWERS.push(
+const NSFW_ANSWERS = new Set([
   'abeed', 'allah', 'angie', 'arabs', 'argie', 'armos', 'arses', 'asian', 'asses', 'balls',
   'bicon', 'bitch', 'boang', 'boche', 'bogan', 'bombs', 'boner', 'boobs', 'booby', 'boody',
   'boong', 'booty', 'bosch', 'bufty', 'bules', 'bunga', 'chink', 'choad', 'chode', 'cholo',
@@ -381,8 +384,12 @@ ANSWERS.push(
   'skeet', 'slopy', 'sluts', 'slutt', 'sodom', 'sooty', 'spank', 'sperg', 'sperm', 'spick',
   'spics', 'spook', 'spunk', 'squaw', 'stagg', 'tards', 'teste', 'tgirl', 'titty', 'trots',
   'twats', 'twink', 'ukrop', 'urine', 'usama', 'vomit', 'vulva', 'wanks', 'wanky', 'whash',
-  'whore', 'wigga', 'willy', 'xtube', 'yanks'
-);
+  'whore', 'wigga', 'willy', 'xtube', 'yanks',
+  // Original answers with profane or derogatory uses.
+  'cocky', 'crazy', 'fairy', 'fruit', 'loser', 'roach', 'screw', 'slant', 'slave', 'slope', 'spade', 'tramp'
+]);
+ANSWERS.push(...[...NSFW_ANSWERS].filter(word => !ANSWERS.includes(word)));
+const STANDARD_ANSWERS = ANSWERS.filter(word => !NSFW_ANSWERS.has(word));
 ANSWERS.forEach(w => VALID.add(w));
 
 /* ======== Storage (safe) ======== */
@@ -392,7 +399,7 @@ const store = {
 };
 const defaultStats = { played: 0, wins: 0, streak: 0, maxStreak: 0, dist: [0,0,0,0,0,0] };
 let stats = Object.assign({}, defaultStats, store.get('wordle.stats', {}));
-let settings = Object.assign({ hard: false, light: false, cb: false }, store.get('wordle.settings', {}));
+let settings = Object.assign({ hard: false, light: false, cb: false, nsfw: false }, store.get('wordle.settings', {}));
 let recent = store.get('wordle.recent', []);
 
 /* ======== State ======== */
@@ -440,10 +447,15 @@ function buildKeyboard() {
 }
 
 /* ======== Game ======== */
+function soloAnswers() {
+  return settings.nsfw ? ANSWERS : STANDARD_ANSWERS;
+}
+
 function pickWord() {
+  const answers = soloAnswers();
   const avoid = new Set(recent);
-  let pool = ANSWERS.filter(w => !avoid.has(w));
-  if (!pool.length) { recent = []; pool = ANSWERS; }
+  let pool = answers.filter(w => !avoid.has(w));
+  if (!pool.length) { recent = []; pool = answers; }
   const w = pool[Math.floor(Math.random() * pool.length)];
   recent.push(w); if (recent.length > 300) recent = recent.slice(-300);
   store.set('wordle.recent', recent);
@@ -451,11 +463,13 @@ function pickWord() {
 }
 
 function battleWord(seed) {
-  // Keep this count and the answer order stable so battle numbers keep their words.
+  // Keep the published mapping for Battle numbers with standard answers.
   const wordCount = 1922;
   let hash = Math.imul(seed ^ (seed >>> 16), 0x85ebca6b);
   hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35);
-  return ANSWERS[((hash ^ (hash >>> 16)) >>> 0) % wordCount];
+  const value = (hash ^ (hash >>> 16)) >>> 0;
+  const word = ANSWERS[value % wordCount];
+  return NSFW_ANSWERS.has(word) ? STANDARD_ANSWERS[value % STANDARD_ANSWERS.length] : word;
 }
 
 function newGame(seed = null) {
@@ -667,6 +681,8 @@ function applySettings() {
   document.body.classList.toggle('colorblind', settings.cb);
   document.querySelector('meta[name=theme-color]').content = settings.light ? '#f7f7f5' : '#121214';
   $('#set-hard').checked = settings.hard; $('#set-light').checked = settings.light; $('#set-cb').checked = settings.cb;
+  $('#set-nsfw').checked = settings.nsfw;
+  $('#bank-info').textContent = `${soloAnswers().length.toLocaleString()} solo answers · ${VALID.size.toLocaleString()} accepted guesses`;
   store.set('wordle.settings', settings);
 }
 
@@ -704,11 +720,10 @@ $('#set-hard').onchange = e => {
 };
 $('#set-light').onchange = e => { settings.light = e.target.checked; applySettings(); };
 $('#set-cb').onchange = e => { settings.cb = e.target.checked; applySettings(); };
+$('#set-nsfw').onchange = e => { settings.nsfw = e.target.checked; applySettings(); };
 $('#reset-stats').onclick = () => {
   stats = JSON.parse(JSON.stringify(defaultStats)); store.set('wordle.stats', stats); renderHome(); toast('Statistics reset');
 };
-$('#bank-info').textContent = `${ANSWERS.length.toLocaleString()} possible answers · ${VALID.size.toLocaleString()} accepted guesses`;
-
 applySettings();
 renderHome();
 if (!stats.played) setTimeout(() => {
