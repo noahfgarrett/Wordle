@@ -11,6 +11,7 @@ For **Wordle Battle**, pick a number from 1 to 9,999,999 and have a friend enter
 - On-screen keyboard for phones, plus physical keyboard support
 - Stats, streaks and guess distribution saved in your browser
 - Hard mode, light theme and a color-blind-friendly palette
+- **Work Incognito Mode** in Settings changes the header and browser tab to Calculator and uses grayscale tiles and keys
 - A single self-contained `index.html` with no dependencies
 
 The expanded word list draws on [cuss](https://github.com/words/cuss), [wordfilter](https://github.com/dariusk/wordfilter), and [profanity-list](https://github.com/dsojevic/profanity-list). The license notice is included in `index.html`.

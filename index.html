@@ -27,6 +27,10 @@
     --bg: #f7f7f5; --bg-2: #ffffff; --panel: #ffffff; --border: #d6d6d9; --border-filled: #8a8a90;
     --text: #18181b; --muted: #6b6b73; --key: #dcdde0; --key-text: #18181b; --absent: #7a7c80;
   }
+  body.incognito {
+    --correct: #dedede; --correct-text: #171717; --present: #747474; --absent: #282828;
+    --accent: #606060; --key: #a1a1a1; --key-text: #171717;
+  }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; }
   body {
@@ -48,6 +52,7 @@
     padding: 0 10px; border-bottom: 1px solid var(--border);
   }
   header h1 { margin: 0; font-size: 26px; font-weight: 800; letter-spacing: 3px; font-family: Georgia, "Times New Roman", serif; }
+  body.incognito header h1 { font-size: clamp(19px, 6vw, 26px); letter-spacing: 1px; }
   .icons { display: flex; gap: 2px; width: 96px; }
   .icons.right { justify-content: flex-end; }
   .icon-btn {
@@ -75,6 +80,8 @@
   .logo span:nth-child(4){background:var(--correct);animation-delay:.24s}
   .logo span:nth-child(5){background:var(--absent);animation-delay:.32s}
   .logo span:nth-child(6){background:var(--present);animation-delay:.40s}
+  body.incognito .logo { display: none; }
+  .calculator-wordmark { font-size: clamp(32px, 10vw, 48px); font-weight: 800; }
   @keyframes pop-in { from { transform: scale(.3) rotate(-12deg); opacity: 0; } to { transform: none; opacity: 1; } }
   .tagline { color: var(--muted); font-size: 17px; margin: 0; line-height: 1.5; }
   .tagline b { color: var(--text); }
@@ -121,7 +128,7 @@
   .tile.filled { border-color: var(--border-filled); animation: pop .1s; }
   @keyframes pop { 50% { transform: scale(1.1); } }
   .tile.correct, .tile.present, .tile.absent { color: #fff; border-color: transparent; }
-  .tile.correct { background: var(--correct); }
+  .tile.correct { background: var(--correct); color: var(--correct-text, #fff); }
   .tile.present { background: var(--present); }
   .tile.absent  { background: var(--absent); }
   .tile.flip { animation: flip .5s ease-in-out both; }
@@ -144,9 +151,10 @@
   .key:active { transform: scale(.94); }
   .key.wide { flex: 1.6; max-width: 72px; font-size: 12px; }
   .key svg { width: 24px; height: 24px; fill: currentColor; }
-  .key.correct { background: var(--correct); color: #fff; }
+  .key.correct { background: var(--correct); color: var(--correct-text, #fff); }
   .key.present { background: var(--present); color: #fff; }
   .key.absent  { background: var(--absent);  color: #fff; opacity: .75; }
+  body.incognito .key.absent { opacity: 1; }
   .spacer { flex: .5; max-width: 22px; }
 
   /* ---------- Toast ---------- */
@@ -180,7 +188,7 @@
   .answer-reveal { display: flex; gap: 5px; justify-content: center; margin-bottom: 20px; }
   .answer-reveal span {
     width: 40px; height: 40px; display: grid; place-items: center; background: var(--correct);
-    color: #fff; font-weight: 800; font-size: 22px; border-radius: 5px; text-transform: uppercase;
+    color: var(--correct-text, #fff); font-weight: 800; font-size: 22px; border-radius: 5px; text-transform: uppercase;
   }
   .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); text-align: center; margin-bottom: 18px; }
   .stats-grid b { display: block; font-size: 32px; font-weight: 600; }
@@ -189,7 +197,7 @@
   .dist-row { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; }
   .dist-row .n { width: 12px; }
   .dist-bar { background: var(--absent); color: #fff; padding: 2px 8px; text-align: right; min-width: 24px; border-radius: 3px; transition: width .6s ease; }
-  .dist-bar.hl { background: var(--correct); }
+  .dist-bar.hl { background: var(--correct); color: var(--correct-text, #fff); }
   .modal-actions { display: flex; gap: 10px; }
   .modal-actions button { flex: 1; padding: 14px; border-radius: 999px; font-size: 16px; font-weight: 700; border: none; }
   .btn-primary { background: var(--accent); color: #fff; }
@@ -235,7 +243,7 @@
     <button class="icon-btn" id="btn-home" aria-label="Home"><svg viewBox="0 0 24 24"><path d="M12 3 2 12h3v8h6v-6h2v6h6v-8h3z"/></svg></button>
     <button class="icon-btn" id="btn-help" aria-label="How to play"><svg viewBox="0 0 24 24"><path d="M11 18h2v-2h-2v2zm1-16C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-14c-2.21 0-4 1.79-4 4h2c0-1.1.9-2 2-2s2 .9 2 2c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5 0-2.21-1.79-4-4-4z"/></svg></button>
   </div>
-  <h1>WORDLE</h1>
+  <h1 id="page-title">WORDLE</h1>
   <div class="icons right">
     <button class="icon-btn" id="btn-stats" aria-label="Statistics"><svg viewBox="0 0 24 24"><path d="M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z"/></svg></button>
     <button class="icon-btn" id="btn-settings" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M19.14 12.94a7.07 7.07 0 0 0 .06-.94c0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.48.48 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg></button>
@@ -245,9 +253,10 @@
 <!-- Home screen -->
 <section class="screen active" id="home">
   <div class="logo"><span>W</span><span>O</span><span>R</span><span>D</span><span>L</span><span>E</span></div>
+  <div class="calculator-wordmark" id="calculator-wordmark" aria-hidden="true" hidden>Calculator</div>
   <p class="tagline">Guess the hidden <b>5-letter word</b> in <b>6 tries</b>.</p>
   <button class="play-btn" id="btn-play">Play</button>
-  <button class="secondary-btn" id="btn-battle">Wordle Battle</button>
+  <button class="secondary-btn" id="btn-battle" data-battle-title>Wordle Battle</button>
   <div class="home-row">
     <button class="secondary-btn" id="home-help">How to play</button>
     <button class="secondary-btn" id="home-stats">Statistics</button>
@@ -258,7 +267,7 @@
 
 <!-- Game screen -->
 <section class="screen" id="game" tabindex="-1">
-  <p class="battle-label" id="game-battle" hidden></p>
+  <p class="battle-label" id="game-battle" hidden><span data-battle-title>Wordle Battle</span> <span id="game-battle-number"></span></p>
   <div class="board-wrap"><div class="board" id="board"></div></div>
   <div class="keyboard" id="keyboard"></div>
 </section>
@@ -269,7 +278,7 @@
 <div class="overlay" id="battle-modal">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="battle-title">
     <button class="icon-btn close" data-close aria-label="Close">×</button>
-    <h2 id="battle-title">Wordle Battle</h2>
+    <h2 id="battle-title" data-battle-title>Wordle Battle</h2>
     <form class="battle-form" id="battle-form">
       <p id="battle-instructions">Pick a number from 1 to 9,999,999. Your friends can enter the same number to get the same word. Solve it in the fewest guesses to win.</p>
       <label for="battle-seed">Battle number</label>
@@ -308,7 +317,7 @@
     <div class="ex"><div class="tile">V</div><div class="tile">A</div><div class="tile">G</div><div class="tile absent">U</div><div class="tile">E</div></div>
     <p><b>U</b> is not in the word anywhere.</p>
     <p style="color:var(--muted)">Hit <b>Play</b> any time for a new random word — there's no daily limit.</p>
-    <p style="color:var(--muted)">In <b>Wordle Battle</b>, enter the same battle number as a friend and compare how many guesses you each took.</p>
+    <p style="color:var(--muted)">In <b data-battle-title>Wordle Battle</b>, enter the same battle number as a friend and compare how many guesses you each took.</p>
   </div>
 </div>
 
@@ -323,6 +332,8 @@
       <label class="switch"><input type="checkbox" id="set-light"><span class="slider"></span></label></div>
     <div class="setting"><div><b>High contrast</b><small>Color-blind friendly orange and blue</small></div>
       <label class="switch"><input type="checkbox" id="set-cb"><span class="slider"></span></label></div>
+    <div class="setting"><div><b id="incognito-label">Work Incognito Mode</b><small id="incognito-help">Show Calculator as the title and use grayscale tiles</small></div>
+      <label class="switch"><input type="checkbox" id="set-incognito" aria-labelledby="incognito-label" aria-describedby="incognito-help"><span class="slider"></span></label></div>
     <div class="setting"><div><b id="nsfw-label">NSFW</b><small id="nsfw-help">Allow swear words and slurs as answers in new solo games</small></div>
       <label class="switch"><input type="checkbox" id="set-nsfw" aria-labelledby="nsfw-label" aria-describedby="nsfw-help"><span class="slider"></span></label></div>
     <div class="setting"><div><b>Word bank</b><small id="bank-info"></small></div></div>
@@ -399,7 +410,7 @@ const store = {
 };
 const defaultStats = { played: 0, wins: 0, streak: 0, maxStreak: 0, dist: [0,0,0,0,0,0] };
 let stats = Object.assign({}, defaultStats, store.get('wordle.stats', {}));
-let settings = Object.assign({ hard: false, light: false, cb: false, nsfw: false }, store.get('wordle.settings', {}));
+let settings = Object.assign({ hard: false, light: false, cb: false, nsfw: false, incognito: false }, store.get('wordle.settings', {}));
 let recent = store.get('wordle.recent', []);
 
 /* ======== State ======== */
@@ -412,6 +423,10 @@ let guessTimer, resultTimer;
 const $ = s => document.querySelector(s);
 const boardEl = $('#board'), kbEl = $('#keyboard');
 const battleInput = $('#battle-seed');
+
+function battleTitle() {
+  return settings.incognito ? 'Battle' : 'Wordle Battle';
+}
 
 function show(screen) {
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === screen));
@@ -478,9 +493,8 @@ function newGame(seed = null) {
   battleSeed = seed;
   answer = seed === null ? pickWord() : battleWord(seed);
   guesses = []; current = ''; over = false; busy = false; keyState = {};
-  const label = $('#game-battle');
-  label.hidden = seed === null;
-  label.textContent = seed === null ? '' : `Wordle Battle #${seed}`;
+  $('#game-battle').hidden = seed === null;
+  $('#game-battle-number').textContent = seed === null ? '' : `#${seed}`;
   buildBoard(); buildKeyboard(); closeModals(); show('game');
 }
 
@@ -590,7 +604,12 @@ function toast(msg, ms = 1300) {
   setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 300); }, ms);
 }
 function openModal(id) { closeModals(); $(id).classList.add('open'); }
-function closeModals() { document.querySelectorAll('.overlay').forEach(o => o.classList.remove('open')); }
+function closeModals() {
+  const overlay = $('.overlay.open');
+  if (!overlay) return;
+  overlay.classList.remove('open');
+  if ($('#game').classList.contains('active')) $('#game').focus({ preventScroll: true });
+}
 
 function openBattle() {
   battleInput.value = !over && battleSeed !== null ? battleSeed : '';
@@ -606,7 +625,7 @@ function openStats(afterGame = false) {
   rb.innerHTML = ''; actions.innerHTML = '';
   if (afterGame) {
     rb.innerHTML = `
-      ${battleResult ? `<h2>Wordle Battle #${battleSeed}</h2>` : ''}
+      ${battleResult ? `<h2><span data-battle-title>${battleTitle()}</span> #${battleSeed}</h2>` : ''}
       <p class="result-title">${lastWin ? PRAISE[lastRows - 1] + '!' : 'So close!'}</p>
       <p class="result-sub">${lastWin ? `Solved in ${lastRows} ${lastRows === 1 ? 'guess' : 'guesses'}` : 'The word was'}</p>
       <div class="answer-reveal">${[...answer].map(c => `<span>${c}</span>`).join('')}</div>`;
@@ -679,8 +698,14 @@ function renderHome() {
 function applySettings() {
   document.body.classList.toggle('light', settings.light);
   document.body.classList.toggle('colorblind', settings.cb);
+  document.body.classList.toggle('incognito', settings.incognito);
+  document.title = settings.incognito ? 'Calculator' : 'Wordle';
+  $('#page-title').textContent = settings.incognito ? 'Calculator' : 'WORDLE';
+  $('#calculator-wordmark').hidden = !settings.incognito;
+  document.querySelectorAll('[data-battle-title]').forEach(el => { el.textContent = battleTitle(); });
   document.querySelector('meta[name=theme-color]').content = settings.light ? '#f7f7f5' : '#121214';
   $('#set-hard').checked = settings.hard; $('#set-light').checked = settings.light; $('#set-cb').checked = settings.cb;
+  $('#set-incognito').checked = settings.incognito;
   $('#set-nsfw').checked = settings.nsfw;
   $('#bank-info').textContent = `${soloAnswers().length.toLocaleString()} solo answers · ${VALID.size.toLocaleString()} accepted guesses`;
   store.set('wordle.settings', settings);
@@ -711,7 +736,7 @@ $('#btn-help').onclick = $('#home-help').onclick = () => openModal('#help-modal'
 $('#btn-stats').onclick = $('#home-stats').onclick = () => openStats(over && guesses.length > 0 && $('#game').classList.contains('active'));
 $('#btn-settings').onclick = () => openModal('#settings-modal');
 document.querySelectorAll('.overlay').forEach(o => o.addEventListener('click', e => {
-  if (e.target === o || e.target.closest('[data-close]')) o.classList.remove('open');
+  if (e.target === o || e.target.closest('[data-close]')) closeModals();
 }));
 
 $('#set-hard').onchange = e => {
@@ -720,6 +745,7 @@ $('#set-hard').onchange = e => {
 };
 $('#set-light').onchange = e => { settings.light = e.target.checked; applySettings(); };
 $('#set-cb').onchange = e => { settings.cb = e.target.checked; applySettings(); };
+$('#set-incognito').onchange = e => { settings.incognito = e.target.checked; applySettings(); };
 $('#set-nsfw').onchange = e => { settings.nsfw = e.target.checked; applySettings(); };
 $('#reset-stats').onclick = () => {
   stats = JSON.parse(JSON.stringify(defaultStats)); store.set('wordle.stats', stats); renderHome(); toast('Statistics reset');
