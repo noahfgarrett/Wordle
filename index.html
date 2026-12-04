@@ -131,6 +131,7 @@
     outline: 2px solid var(--text); outline-offset: -2px;
   }
   .tile.selected { background: var(--panel); }
+  .tile.voice-preview { color: var(--muted); }
   .tile.filled { border-color: var(--border-filled); animation: pop .1s; }
   @keyframes pop { 50% { transform: scale(1.1); } }
   .tile.correct, .tile.present, .tile.absent { color: #fff; border-color: transparent; }
@@ -448,6 +449,7 @@ let recent = store.get('wordle.recent', []);
 const ROWS = 6, COLS = 5;
 let answer = '', guesses = [], current = Array(COLS).fill(''), over = true, busy = false, keyState = {};
 let selectedColumn = null, voiceSession = null;
+let localVoice = null, localVoiceLoad = null, useLocalVoice = false;
 let battleSeed = null, lastWin = null, lastRows = 0, lastHard = false;
 let guessTimer, resultTimer;
 
@@ -546,11 +548,13 @@ function canEditGuess() {
 }
 
 function renderCurrent() {
+  const preview = voiceSession?.preview;
   [...rowEl(guesses.length).children].forEach((tile, i) => {
-    const letter = current[i];
-    const selected = i === selectedColumn;
+    const letter = preview ? preview[i] : current[i];
+    const selected = !preview && i === selectedColumn;
     tile.disabled = false;
     tile.classList.toggle('selected', selected);
+    tile.classList.toggle('voice-preview', Boolean(preview));
     tile.removeAttribute('aria-hidden');
     tile.setAttribute('aria-pressed', selected);
     tile.setAttribute('aria-label', `Letter ${i + 1}, ${letter ? letter.toUpperCase() : 'empty'}`);
@@ -653,10 +657,10 @@ function finish(win) {
 
 function onKey(key) {
   if (!canEditGuess()) return;
-  if (key === 'Enter') { cancelVoice(); submit(); return; }
+  if (key === 'Enter') { cancelVoice(true); submit(); return; }
   const deleting = key === 'Backspace' || key === 'Delete';
   if (!deleting && !/^[a-z]$/.test(key)) return;
-  cancelVoice();
+  cancelVoice(true);
   const column = selectedColumn ?? (deleting ? current.findLastIndex(Boolean) : current.indexOf(''));
   if (column < 0) return;
   current[column] = deleting ? '' : key;
@@ -667,26 +671,100 @@ function onKey(key) {
 /* ======== Voice input ======== */
 const voiceErrors = {
   'not-allowed': 'Allow microphone access to use Voice.',
-  'service-not-allowed': 'Speech recognition is unavailable here.',
   'audio-capture': 'Microphone unavailable.',
-  'network': 'Voice connection failed. Try again.',
   'no-speech': 'No speech heard. Try again.'
 };
 
-function finishVoice(recognition, message) {
-  if (voiceSession !== recognition) return;
-  voiceSession = null;
-  voiceButton.textContent = 'Voice';
+function beginVoice(message) {
+  const session = { preview: '', stop: null };
+  voiceSession = session;
+  voiceButton.textContent = 'Cancel voice';
   voiceStatus.textContent = message;
+  return session;
 }
 
-function cancelVoice() {
-  const recognition = voiceSession;
-  if (recognition) {
-    finishVoice(recognition, '');
-    recognition.abort();
+function finishVoice(session, message, word = '') {
+  if (voiceSession !== session) return;
+  voiceSession = null;
+  session.stop?.();
+  voiceButton.textContent = useLocalVoice ? 'Local voice' : 'Voice';
+  voiceStatus.textContent = message;
+  if (word) {
+    current = [...word];
+    selectedColumn = null;
+  }
+  if (word || session.preview) renderCurrent();
+}
+
+function cancelVoice(keepPreview = false) {
+  if (voiceSession) {
+    finishVoice(voiceSession, '', keepPreview ? voiceSession.preview : '');
   } else {
     voiceStatus.textContent = '';
+  }
+}
+
+function voiceWord(transcript) {
+  const word = transcript.toLowerCase().replace(/^[\p{P}\s]+|[\p{P}\s]+$/gu, '');
+  return /^[a-z]{5}$/.test(word) ? word : '';
+}
+
+function previewVoice(session, transcript) {
+  if (voiceSession !== session || !canEditGuess()) return;
+  const word = voiceWord(transcript);
+  if (word === session.preview) return;
+  session.preview = word;
+  renderCurrent();
+}
+
+function acceptVoice(session, transcript) {
+  if (voiceSession !== session || !canEditGuess()) return;
+  const word = voiceWord(transcript);
+  const message = word ? 'Guess filled. Press Enter to submit.' : 'Say one five-letter word and try again.';
+  finishVoice(session, message, word);
+}
+
+function offerLocalVoice(session) {
+  useLocalVoice = Boolean(navigator.mediaDevices?.getUserMedia && window.AudioContext && window.AudioWorkletNode && window.WebAssembly);
+  const message = useLocalVoice
+    ? 'Speech service unavailable. Try Local voice (first use downloads about 45 MB).'
+    : 'Voice is unavailable in this browser. Use the keyboard.';
+  finishVoice(session, message);
+}
+
+function startLocalVoice() {
+  const session = beginVoice(localVoice ? 'Opening microphone…' : 'Loading local speech (about 45 MB on first use)…');
+  if (!localVoice) {
+    localVoiceLoad ||= import('./voice/local-voice.js').then(module => module.loadLocalVoice());
+    localVoiceLoad.then(listen => {
+      localVoice = listen;
+      finishVoice(session, 'Local voice ready. Tap Local voice to speak.');
+    }, () => {
+      localVoiceLoad = null;
+      finishVoice(session, 'Local speech could not load. Try again or use the keyboard.');
+    });
+    return;
+  }
+
+  try {
+    session.stop = localVoice({
+      listening: () => { if (voiceSession === session) voiceStatus.textContent = 'Listening… Say a five-letter word.'; },
+      preview: text => previewVoice(session, text),
+      result: text => acceptVoice(session, text),
+      timeout: () => {
+        if (session.preview) acceptVoice(session, session.preview);
+        else finishVoice(session, 'No word heard. Try again.');
+      },
+      error: error => {
+        const denied = error.name === 'NotAllowedError' || error.name === 'SecurityError';
+        const unavailable = error.name === 'NotFoundError' || error.name === 'NotReadableError';
+        const message = denied ? 'Allow microphone access to use Local voice.'
+          : unavailable ? 'Microphone unavailable. Use the keyboard.' : 'Local speech failed. Try again or use the keyboard.';
+        finishVoice(session, message);
+      }
+    });
+  } catch {
+    finishVoice(session, 'Could not start Local voice. Use the keyboard.');
   }
 }
 
@@ -694,38 +772,44 @@ function startVoice() {
   if (!canEditGuess()) return;
   focusGame();
   if (voiceSession) { cancelVoice(); return; }
+  if (useLocalVoice) { startLocalVoice(); return; }
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const session = beginVoice('Listening… Say a five-letter word.');
   if (!SpeechRecognition) {
-    voiceStatus.textContent = 'Speech recognition is unavailable in this browser.';
+    offerLocalVoice(session);
     return;
   }
 
-  const recognition = new SpeechRecognition();
+  let recognition;
+  try {
+    recognition = new SpeechRecognition();
+  } catch {
+    offerLocalVoice(session);
+    return;
+  }
+  session.stop = () => recognition.abort();
   recognition.lang = navigator.languages.find(language => /^en(?:-|$)/i.test(language)) || 'en-US';
   recognition.continuous = false;
-  recognition.interimResults = false;
+  recognition.interimResults = true;
   recognition.onresult = event => {
-    if (voiceSession !== recognition || !canEditGuess()) return;
-    const transcript = event.results[event.resultIndex][0].transcript;
-    const word = transcript.toLowerCase().replace(/^[\p{P}\s]+|[\p{P}\s]+$/gu, '');
-    if (!/^[a-z]{5}$/.test(word)) {
-      finishVoice(recognition, 'Say one five-letter word and try again.');
-      return;
-    }
-    current = [...word];
-    selectedColumn = null;
-    renderCurrent();
-    finishVoice(recognition, 'Guess filled. Press Enter to submit.');
+    const result = event.results[event.resultIndex];
+    if (result.isFinal) acceptVoice(session, result[0].transcript);
+    else previewVoice(session, result[0].transcript);
   };
-  recognition.onerror = event => finishVoice(recognition, voiceErrors[event.error] || 'Voice input failed. Try again.');
-  recognition.onend = () => finishVoice(recognition, 'No word heard. Try again.');
-  voiceSession = recognition;
-  voiceButton.textContent = 'Cancel voice';
-  voiceStatus.textContent = 'Listening… Say a five-letter word.';
+  recognition.onspeechend = () => { if (voiceSession === session) recognition.stop(); };
+  recognition.onerror = ({ error }) => {
+    if (voiceSession !== session) return;
+    if (['network', 'service-not-allowed', 'language-not-supported'].includes(error)) offerLocalVoice(session);
+    else finishVoice(session, voiceErrors[error] || 'Voice input failed. Try again.');
+  };
+  recognition.onend = () => {
+    if (session.preview) acceptVoice(session, session.preview);
+    else finishVoice(session, 'No word heard. Try again.');
+  };
   try {
     recognition.start();
   } catch {
-    finishVoice(recognition, 'Could not start voice input. Try again.');
+    offerLocalVoice(session);
   }
 }
 
@@ -857,7 +941,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) cance
 boardEl.addEventListener('click', e => {
   const tile = e.target.closest('button.tile:enabled');
   if (!tile || !canEditGuess()) return;
-  cancelVoice();
+  cancelVoice(true);
   const column = Number(tile.dataset.column);
   selectedColumn = selectedColumn === column ? null : column;
   renderCurrent();

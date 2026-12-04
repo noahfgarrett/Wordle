@@ -1,0 +1,2 @@
+# Preserve the upstream speech bundle byte for byte.
+voice/vosk-0.0.8.js -text -diff

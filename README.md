@@ -10,10 +10,13 @@ For **Wordle Battle**, pick a number from 1 to 9,999,999 and have a friend enter
 - Battle and default solo play use the standard list of 1,685 answers. Enable **NSFW** in Settings to allow the expanded list of 1,922 answers in new solo games.
 - On-screen keyboard for phones, plus physical keyboard support
 - Tap a tile in the current row to replace that letter or clear it with Backspace
-- Tap **Voice** and say a five-letter word to fill the guess, then press Enter to submit. Voice requires microphone access and a browser with speech recognition.
+- Tap **Voice** and say a five-letter word. The game can show a preview as soon as the browser hears a word, and Enter submits the guess.
+- If the browser speech service is unavailable, **Local voice** can use a permitted microphone and recognize speech on the device. The first use downloads about 45 MB. Tap **Local voice** again when it says it's ready.
 - Stats, streaks and guess distribution saved in your browser
 - Hard mode, light theme and a color-blind-friendly palette
 - **Work Incognito Mode** in Settings changes the header and browser tab to Calculator and uses grayscale tiles and keys
-- A single self-contained `index.html` with no dependencies
+- A static game with local speech assets loaded on demand
 
 The expanded word list draws on [cuss](https://github.com/words/cuss), [wordfilter](https://github.com/dariusk/wordfilter), and [profanity-list](https://github.com/dsojevic/profanity-list). The license notice is included in `index.html`.
+
+Local voice uses [vosk-browser 0.0.8](https://www.npmjs.com/package/vosk-browser/v/0.0.8) and the [Vosk small US English model](https://alphacephei.com/vosk/models), copyright 2020 Alpha Cephei Inc. The [Apache 2.0 license](voice/LICENSE-APACHE.txt) and [bundled UUID license](voice/LICENSE-UUID.txt) are included.
