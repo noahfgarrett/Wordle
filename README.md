@@ -9,6 +9,8 @@ For **Wordle Battle**, pick a number from 1 to 9,999,999 and have a friend enter
 - Both modes accept 12,713 guesses, including five-letter profanity and slurs
 - Battle and default solo play use the standard list of 1,685 answers. Enable **NSFW** in Settings to allow the expanded list of 1,922 answers in new solo games.
 - On-screen keyboard for phones, plus physical keyboard support
+- Tap a tile in the current row to replace that letter or clear it with Backspace
+- Tap **Voice** and say a five-letter word to fill the guess, then press Enter to submit. Voice requires microphone access and a browser with speech recognition.
 - Stats, streaks and guess distribution saved in your browser
 - Hard mode, light theme and a color-blind-friendly palette
 - **Work Incognito Mode** in Settings changes the header and browser tab to Calculator and uses grayscale tiles and keys
