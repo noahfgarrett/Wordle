@@ -12,6 +12,7 @@ For **Wordle Battle**, pick a number from 1 to 9,999,999 and have a friend enter
 - Tap a tile in the current row to replace that letter or clear it with Backspace
 - Tap **Voice** and say a five-letter word. The game can show a preview as soon as the browser hears a word, and Enter submits the guess.
 - If the browser speech service is unavailable, **Local voice** can use a permitted microphone and recognize speech on the device. The first use downloads about 45 MB. Tap **Local voice** again when it says it's ready.
+- Enable **Auto-submit voice guesses** in Settings to submit confirmed words from either voice mode automatically.
 - Stats, streaks and guess distribution saved in your browser
 - Hard mode, light theme and a color-blind-friendly palette
 - **Work Incognito Mode** in Settings changes the header and browser tab to Calculator and uses grayscale tiles and keys

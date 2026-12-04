@@ -347,7 +347,7 @@
     <p><b>I</b> is in the word but in the wrong spot.</p>
     <div class="ex"><div class="tile">V</div><div class="tile">A</div><div class="tile">G</div><div class="tile absent">U</div><div class="tile">E</div></div>
     <p><b>U</b> is not in the word anywhere.</p>
-    <p>Tap a tile to replace its letter or use Backspace to clear it. Tap <b>Voice</b> to say a five-letter word, then press Enter to submit.</p>
+    <p>Tap a tile to replace its letter or use Backspace to clear it. Tap <b>Voice</b> to say a five-letter word. Turn on auto-submit in Settings to skip pressing Enter.</p>
     <p style="color:var(--muted)">Hit <b>Play</b> any time for a new random word — there's no daily limit.</p>
     <p style="color:var(--muted)">In <b data-battle-title>Wordle Battle</b>, enter the same battle number as a friend and compare how many guesses you each took.</p>
   </div>
@@ -366,6 +366,8 @@
       <label class="switch"><input type="checkbox" id="set-cb"><span class="slider"></span></label></div>
     <div class="setting"><div><b id="incognito-label">Work Incognito Mode</b><small id="incognito-help">Show Calculator as the title and use grayscale tiles</small></div>
       <label class="switch"><input type="checkbox" id="set-incognito" aria-labelledby="incognito-label" aria-describedby="incognito-help"><span class="slider"></span></label></div>
+    <div class="setting"><div><b id="voice-auto-submit-label">Auto-submit voice guesses</b><small id="voice-auto-submit-help">Submit recognized words from Voice and Local voice</small></div>
+      <label class="switch"><input type="checkbox" id="set-voice-auto-submit" aria-labelledby="voice-auto-submit-label" aria-describedby="voice-auto-submit-help"><span class="slider"></span></label></div>
     <div class="setting"><div><b id="nsfw-label">NSFW</b><small id="nsfw-help">Allow swear words and slurs as answers in new solo games</small></div>
       <label class="switch"><input type="checkbox" id="set-nsfw" aria-labelledby="nsfw-label" aria-describedby="nsfw-help"><span class="slider"></span></label></div>
     <div class="setting"><div><b>Word bank</b><small id="bank-info"></small></div></div>
@@ -442,7 +444,7 @@ const store = {
 };
 const defaultStats = { played: 0, wins: 0, streak: 0, maxStreak: 0, dist: [0,0,0,0,0,0] };
 let stats = Object.assign({}, defaultStats, store.get('wordle.stats', {}));
-let settings = Object.assign({ hard: false, light: false, cb: false, nsfw: false, incognito: false }, store.get('wordle.settings', {}));
+let settings = Object.assign({ hard: false, light: false, cb: false, nsfw: false, incognito: false, voiceAutoSubmit: false }, store.get('wordle.settings', {}));
 let recent = store.get('wordle.recent', []);
 
 /* ======== State ======== */
@@ -717,11 +719,14 @@ function previewVoice(session, transcript) {
   renderCurrent();
 }
 
-function acceptVoice(session, transcript) {
+function acceptVoice(session, transcript, confirmed = false) {
   if (voiceSession !== session || !canEditGuess()) return;
   const word = voiceWord(transcript);
-  const message = word ? 'Guess filled. Press Enter to submit.' : 'Say one five-letter word and try again.';
-  finishVoice(session, message, word);
+  if (!word) { finishVoice(session, 'Say one five-letter word and try again.'); return; }
+
+  const autoSubmit = confirmed && settings.voiceAutoSubmit;
+  finishVoice(session, autoSubmit ? '' : 'Guess filled. Press Enter to submit.', word);
+  if (autoSubmit) submit();
 }
 
 function offerLocalVoice(session) {
@@ -750,7 +755,7 @@ function startLocalVoice() {
     session.stop = localVoice({
       listening: () => { if (voiceSession === session) voiceStatus.textContent = 'Listening… Say a five-letter word.'; },
       preview: text => previewVoice(session, text),
-      result: text => acceptVoice(session, text),
+      result: text => acceptVoice(session, text, true),
       timeout: () => {
         if (session.preview) acceptVoice(session, session.preview);
         else finishVoice(session, 'No word heard. Try again.');
@@ -793,7 +798,7 @@ function startVoice() {
   recognition.interimResults = true;
   recognition.onresult = event => {
     const result = event.results[event.resultIndex];
-    if (result.isFinal) acceptVoice(session, result[0].transcript);
+    if (result.isFinal) acceptVoice(session, result[0].transcript, true);
     else previewVoice(session, result[0].transcript);
   };
   recognition.onspeechend = () => { if (voiceSession === session) recognition.stop(); };
@@ -922,6 +927,7 @@ function applySettings() {
   document.querySelector('meta[name=theme-color]').content = settings.light ? '#f7f7f5' : '#121214';
   $('#set-hard').checked = settings.hard; $('#set-light').checked = settings.light; $('#set-cb').checked = settings.cb;
   $('#set-incognito').checked = settings.incognito;
+  $('#set-voice-auto-submit').checked = settings.voiceAutoSubmit;
   $('#set-nsfw').checked = settings.nsfw;
   $('#bank-info').textContent = `${soloAnswers().length.toLocaleString()} solo answers · ${VALID.size.toLocaleString()} accepted guesses`;
   store.set('wordle.settings', settings);
@@ -973,6 +979,7 @@ $('#set-hard').onchange = e => {
 $('#set-light').onchange = e => { settings.light = e.target.checked; applySettings(); };
 $('#set-cb').onchange = e => { settings.cb = e.target.checked; applySettings(); };
 $('#set-incognito').onchange = e => { settings.incognito = e.target.checked; applySettings(); };
+$('#set-voice-auto-submit').onchange = e => { settings.voiceAutoSubmit = e.target.checked; applySettings(); };
 $('#set-nsfw').onchange = e => { settings.nsfw = e.target.checked; applySettings(); };
 $('#reset-stats').onclick = () => {
   stats = JSON.parse(JSON.stringify(defaultStats)); store.set('wordle.stats', stats); renderHome(); toast('Statistics reset');
