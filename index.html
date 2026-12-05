@@ -370,7 +370,7 @@
       <label class="switch"><input type="checkbox" id="set-cb"><span class="slider"></span></label></div>
     <div class="setting"><div><b id="incognito-label">Work Incognito Mode</b><small id="incognito-help">Show Calculator as the title and use grayscale tiles</small></div>
       <label class="switch"><input type="checkbox" id="set-incognito" aria-labelledby="incognito-label" aria-describedby="incognito-help"><span class="slider"></span></label></div>
-    <div class="setting"><div><label for="set-voice-engine"><b>Voice recognition</b></label><small id="voice-engine-help">Automatic uses Local voice on iPhone and iPad. About 45 MB on first use.</small></div>
+    <div class="setting"><div><label for="set-voice-engine"><b>Voice recognition</b></label><small id="voice-engine-help">Automatic uses Local voice on iPhone and iPad.</small></div>
       <select id="set-voice-engine" aria-describedby="voice-engine-help"><option value="auto">Automatic</option><option value="local">Local voice</option><option value="browser">Browser voice</option></select></div>
     <div class="setting"><div><b id="voice-auto-submit-label">Auto-submit voice guesses</b><small id="voice-auto-submit-help">Submit a complete spoken or spelled guess</small></div>
       <label class="switch"><input type="checkbox" id="set-voice-auto-submit" aria-labelledby="voice-auto-submit-label" aria-describedby="voice-auto-submit-help"><span class="slider"></span></label></div>
@@ -459,7 +459,8 @@ let recent = store.get('wordle.recent', []);
 const ROWS = 6, COLS = 5;
 let answer = '', guesses = [], current = Array(COLS).fill(''), over = true, busy = false, keyState = {};
 let selectedColumn = null, voiceSession = null;
-let localVoice = null, localVoiceLoad = null, useLocalVoice = false;
+let localVoice = null, localVoiceLoad = null, useLocalVoice = false, savedModel = null;
+const downloadHint = 'About 45 MB on first use.';
 let battleSeed = null, lastWin = null, lastRows = 0, lastHard = false;
 let guessTimer, resultTimer;
 
@@ -549,7 +550,7 @@ function newGame(seed = null) {
   $('#game-battle').hidden = seed === null;
   $('#game-battle-number').textContent = seed === null ? '' : `#${seed}`;
   buildBoard(); buildKeyboard(); renderCurrent(); closeModals(); show('game');
-  if (localVoiceSelected() && !localVoice) voiceStatus.textContent = 'About 45 MB on first use.';
+  updateVoiceButton();
 }
 
 function rowEl(i) { return boardEl.children[i]; }
@@ -696,7 +697,7 @@ const voiceErrors = {
 };
 
 function beginVoice(message) {
-  const session = { preview: null, awaitingFinal: false, pending: [], listening: false, stop: null };
+  const session = { preview: null, lettersHeard: '', awaitingFinal: false, pending: [], listening: false, stop: null };
   voiceSession = session;
   voiceButton.textContent = 'Stop voice';
   voiceStatus.textContent = message;
@@ -723,16 +724,22 @@ function cancelVoice() {
 // Keep a spoken preview when editing or pressing Enter. Its delayed final
 // belongs to the same utterance and must not replace the edit or fill a new row.
 function keepVoiceDraft() {
-  if (!voiceSession?.preview) return;
-  current = [...voiceSession.preview];
-  selectedColumn = null;
-  voiceSession.preview = null;
-  voiceSession.awaitingFinal = true;
-  voiceSession.advance?.();
+  const session = voiceSession;
+  if (!session || !(session.preview || session.lettersHeard)) return;
+  const draft = session.preview || voiceDraft({ letters: session.lettersHeard });
+  if (draft) {
+    current = draft;
+    selectedColumn = null;
+  }
+  session.preview = null;
+  session.lettersHeard = '';
+  session.awaitingFinal = true;
+  session.advance?.();
   renderCurrent();
 }
 
 // Common spellings returned by English speech recognizers for letter names.
+const spellingCommand = /^(?:the )?(?:letters?|spell)\b/i;
 const letterNames = new Map();
 for (const names of [
   'a ay aye eh', 'b be bee', 'c see sea cee', 'd dee', 'e ee',
@@ -749,7 +756,7 @@ function parseVoiceInput(transcript) {
     .replace(/\s+/g, ' ').replace(/\bdouble (?:u|you)\b/g, 'w');
   // A cue can identify a guess inside a longer recognition in a noisy room.
   const cue = text.match(/\bguess ([a-z]{5})$/);
-  if (cue && VALID.has(cue[1])) return { word: cue[1] };
+  if (cue && VALID.has(cue[1])) return { word: cue[1], replace: true };
   // A recognizer may attach an article or hesitation to an isolated guess.
   // In conversation the same phrase is ambiguous, so leave it for Enter.
   const tentative = text.match(/^(?:the|uh|um) ([a-z]{5})$/);
@@ -758,8 +765,11 @@ function parseVoiceInput(transcript) {
   if (/^[a-z]{5}$/.test(text)) return { word: text };
   const spelling = text.replace(/^(?:(?:the )?letters?|spell) /, '');
   // The example disambiguates sound-alikes even when the first letter was misheard.
-  const example = spelling.match(/^(?:[a-z]+ )?as in ([a-z]+)$/);
-  if (example) return { letters: example[1][0] };
+  const example = spelling.match(/^(?:([a-z]+) )?(as|is) in ([a-z]+)$/);
+  if (example) {
+    const letter = example[3][0];
+    if (example[2] === 'as' || letterNames.get(example[1]) === letter) return { letters: letter };
+  }
   const letters = spelling.split(' ').map(name => letterNames.get(name));
   if (letters.length <= COLS && letters.every(Boolean)) return { letters: letters.join('') };
   // Dictation sometimes joins initials ("CR") or renders "spell crane" as one word.
@@ -769,7 +779,12 @@ function parseVoiceInput(transcript) {
 }
 
 function voiceDraft(input) {
-  if (input.word) return [...input.word];
+  if (input.word) {
+    const editing = current.includes('') || selectedColumn !== null;
+    if (editing && !input.replace && current.some((letter, i) =>
+      letter && i !== selectedColumn && input.word[i] !== letter)) return null;
+    return [...input.word];
+  }
   const draft = [...current];
   let column = selectedColumn;
   for (const letter of input.letters) {
@@ -784,15 +799,30 @@ function voiceDraft(input) {
 function previewVoice(session, transcript) {
   if (voiceSession !== session || session.awaitingFinal || !canEditGuess()) return;
   const input = parseVoiceInput(transcript);
-  const draft = input && voiceDraft(input);
+  // Recognition revises its interim spelling, sometimes all the way back to
+  // empty. Keep it off the board until the utterance ends.
+  if (input?.word || (!input && /\s/.test(transcript.trim()) && !spellingCommand.test(transcript.trim()))) {
+    session.lettersHeard = '';
+  }
+  if (input?.letters && session.lettersHeard !== input.letters) {
+    session.lettersHeard = input.letters;
+    voiceStatus.textContent = 'Hearing ' + [...input.letters.toUpperCase()].join(' ') + '…';
+  }
+  const draft = input?.word && !session.lettersHeard && !current.some(Boolean) && selectedColumn === null
+    ? voiceDraft(input) : null;
   if (draft?.join('|') === session.preview?.join('|')) return;
   session.preview = draft;
   renderCurrent();
 }
 
-function acceptVoice(session, transcript) {
+function acceptVoice(session, transcript = '') {
   if (voiceSession !== session) return;
-  const input = parseVoiceInput(transcript);
+  let input = parseVoiceInput(transcript);
+  const unfinishedSpelling = !transcript.trim() || spellingCommand.test(transcript.trim());
+  if (!input && session.lettersHeard && unfinishedSpelling) {
+    input = { letters: session.lettersHeard, confirm: true };
+  }
+  session.lettersHeard = '';
   session.preview = null;
   if (session.awaitingFinal) {
     session.awaitingFinal = false;
@@ -810,7 +840,8 @@ function applyVoiceInput(input) {
   const draft = input && voiceDraft(input);
   if (!draft) {
     renderCurrent();
-    voiceStatus.textContent = input ? 'Letters won’t fit. Tap a tile to replace one letter.' : 'Heard speech. Try “guess lover” or say a letter.';
+    if (input?.word) voiceStatus.textContent = 'Say “guess ' + input.word + '” to replace the whole row.';
+    else voiceStatus.textContent = input ? 'Letters won’t fit. Tap a tile to replace one letter.' : 'Heard speech. Try “guess lover” or say a letter.';
     return;
   }
   current = draft;
@@ -821,7 +852,7 @@ function applyVoiceInput(input) {
     return;
   }
   if (input.confirm) {
-    voiceStatus.textContent = `Heard ${input.word.toUpperCase()}. Press Enter to confirm.`;
+    voiceStatus.textContent = `Heard ${draft.join('').toUpperCase()}. Press Enter to confirm.`;
     return;
   }
   voiceStatus.textContent = settings.voiceAutoSubmit ? 'Listening… Say another guess.' : 'Press Enter or tap a letter to change it.';
@@ -839,25 +870,49 @@ function localVoiceSelected() {
     (settings.voiceEngine === 'auto' && appleMobile && localVoiceSupported());
 }
 
+async function refreshSavedModel() {
+  if (localVoice) return;
+  try {
+    const { hasSavedModel } = await import('./voice/model-cache.js');
+    const saved = await hasSavedModel();
+    if (!localVoice) savedModel = saved;
+    updateVoiceButton();
+  } catch {
+    // Keep the neutral label when the storage check is unavailable.
+  }
+}
+
 function updateVoiceButton() {
-  if (!voiceSession) voiceButton.textContent = localVoiceSelected() ? (localVoice ? 'Local voice' : 'Set up Local voice') : 'Voice';
+  const needsDownload = !localVoice && savedModel === false;
+  $('#voice-engine-help').textContent = localVoice || savedModel
+    ? 'The speech model is saved on this device.'
+    : 'Automatic uses Local voice on iPhone and iPad.' + (needsDownload ? ' ' + downloadHint : '');
+  if (voiceSession) return;
+  const local = localVoiceSelected();
+  voiceButton.textContent = local ? (needsDownload ? 'Set up Local voice' : 'Local voice') : 'Voice';
+  if (!voiceStatus.textContent || voiceStatus.textContent === downloadHint) {
+    voiceStatus.textContent = local && needsDownload ? downloadHint : '';
+  }
 }
 
 function offerLocalVoice(session) {
   useLocalVoice = localVoiceSupported();
   const message = useLocalVoice
-    ? 'Speech service unavailable. Try Local voice (first use downloads about 45 MB).'
+    ? 'Speech service unavailable. Try Local voice.'
     : 'Voice is unavailable in this browser. Use the keyboard.';
   finishVoice(session, message);
 }
 
 function startLocalVoice() {
-  const session = beginVoice(localVoice ? 'Opening microphone…' : 'Loading local speech (about 45 MB on first use)…');
+  const loading = savedModel === false ? 'Setting up Local voice (about 45 MB)…' : 'Opening Local voice…';
+  const session = beginVoice(localVoice ? 'Opening microphone…' : loading);
   if (!localVoice) {
-    localVoiceLoad ||= import('./voice/local-voice.js?v=2').then(module => module.loadLocalVoice());
+    localVoiceLoad ||= import('./voice/local-voice.js?v=3').then(module => module.loadLocalVoice());
     localVoiceLoad.then(listen => {
       localVoice = listen;
-      finishVoice(session, 'Local voice ready. Tap Local voice to speak.');
+      savedModel = true;
+      if (voiceSession === session) finishVoice(session, 'Local voice ready. Tap Local voice to speak.');
+      else updateVoiceButton();
     }, () => {
       localVoiceLoad = null;
       finishVoice(session, 'Local speech could not load. Try again or select Browser voice in Settings.');
@@ -880,13 +935,14 @@ function startLocalVoice() {
         },
         preview: text => previewVoice(session, text),
         result: text => {
-          if (text || session.awaitingFinal) acceptVoice(session, text);
+          if (text || session.lettersHeard || session.awaitingFinal) acceptVoice(session, text);
         },
         interrupted: () => {
           if (voiceSession !== session) return;
           session.stop?.();
           session.stop = null;
           session.listening = false;
+          if (session.lettersHeard) acceptVoice(session, '');
           session.awaitingFinal = false;
           session.preview = null;
           if (canEditGuess()) renderCurrent();
@@ -939,6 +995,7 @@ function startNativeVoice(session, SpeechRecognition) {
 
   function reconnect(rec, ended = false) {
     if (mic !== rec || voiceSession !== session) return;
+    if (session.lettersHeard) acceptVoice(session, '');
     // Some phones end with only an interim word. Leave it editable.
     if (session.preview && canEditGuess()) {
       current = [...session.preview];
@@ -1185,7 +1242,10 @@ document.addEventListener('keydown', e => {
   else if ($('#home').classList.contains('active') && e.key === 'Enter') $('#btn-play').click();
 });
 window.addEventListener('pagehide', () => cancelVoice());
-document.addEventListener('visibilitychange', () => { if (document.hidden) cancelVoice(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) cancelVoice();
+  else refreshSavedModel();
+});
 boardEl.addEventListener('click', e => {
   const tile = e.target.closest('button.tile:enabled');
   if (!tile || !canEditGuess()) return;
@@ -1227,6 +1287,7 @@ $('#set-nsfw').onchange = e => { settings.nsfw = e.target.checked; applySettings
 $('#reset-stats').onclick = () => {
   stats = JSON.parse(JSON.stringify(defaultStats)); store.set('wordle.stats', stats); renderHome(); toast('Statistics reset');
 };
+refreshSavedModel();
 applySettings();
 renderHome();
 if (!stats.played) setTimeout(() => {

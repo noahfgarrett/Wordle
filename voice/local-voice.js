@@ -1,12 +1,14 @@
 import './vosk-0.0.8.js';
 
-const modelURL = new URL('./vosk-model-small-en-us-0.15.tar.gz', import.meta.url).href;
+import { hasSavedModel, modelURL } from './model-cache.js';
 const captureURL = new URL('./capture.js', import.meta.url).href;
 
 export async function loadLocalVoice() {
-  const response = await fetch(modelURL, { method: 'HEAD', cache: 'force-cache' });
-  if (!response.ok) throw new Error('Speech model is unavailable');
-
+  if (await hasSavedModel() === false) {
+    // Report an unavailable first download before starting the WASM worker.
+    const response = await fetch(modelURL, { method: 'HEAD', cache: 'no-cache' });
+    if (!response.ok) throw new Error('Speech model is unavailable');
+  }
   const model = new window.Vosk.Model(modelURL, -1);
   const events = new AbortController();
   let timeout;
