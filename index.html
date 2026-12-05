@@ -154,7 +154,9 @@
   }
   .voice-btn:disabled { opacity: .55; cursor: default; }
   .voice-status { color: var(--muted); font-size: 13px; line-height: 1.25; }
-  .voice-status:not(:empty) { margin-inline-start: 10px; }
+  .voice-info:has(.voice-status:not(:empty)), .voice-info:has(strong:not([hidden])) { margin-inline-start: 10px; }
+  #voice-active:not([hidden]) { display: block; font-size: 13px; }
+  #btn-resume-voice { margin-inline-start: 6px; }
   .keyboard { width: 100%; padding: 0 6px 10px; display: flex; flex-direction: column; gap: 8px; flex: none; }
   .kb-row { display: flex; gap: 6px; justify-content: center; }
   .key {
@@ -298,7 +300,8 @@
   <div class="board-wrap"><div class="board" id="board"></div></div>
   <div class="guess-tools">
     <button class="voice-btn" id="btn-voice" type="button" disabled>Voice</button>
-    <span class="voice-status" id="voice-status" role="status"></span>
+    <button class="voice-btn" id="btn-resume-voice" type="button" hidden>Resume mic</button>
+    <div class="voice-info" role="status"><strong id="voice-active" hidden>Voice mode active</strong><span class="voice-status" id="voice-status"></span></div>
   </div>
   <div class="keyboard" id="keyboard"></div>
 </section>
@@ -347,7 +350,7 @@
     <p><b>I</b> is in the word but in the wrong spot.</p>
     <div class="ex"><div class="tile">V</div><div class="tile">A</div><div class="tile">G</div><div class="tile absent">U</div><div class="tile">E</div></div>
     <p><b>U</b> is not in the word anywhere.</p>
-    <p>Tap a tile to replace its letter or use Backspace to clear it. Tap <b>Voice</b> once, then say one five-letter word at a time with a short pause between guesses. Press Enter for each word, or turn on auto-submit in Settings. Tap <b>Stop voice</b> to finish.</p>
+    <p>Tap a tile to replace its letter or use Backspace to clear it. Tap <b>Voice</b> once, then say one five-letter word at a time with a short pause between guesses. Press Enter for each word, or turn on auto-submit in Settings. Voice mode stays active between guesses. If your phone pauses the microphone, tap <b>Resume mic</b>. Tap <b>Stop voice</b> to finish.</p>
     <p style="color:var(--muted)">Hit <b>Play</b> any time for a new random word — there's no daily limit.</p>
     <p style="color:var(--muted)">In <b data-battle-title>Wordle Battle</b>, enter the same battle number as a friend and compare how many guesses you each took.</p>
   </div>
@@ -366,6 +369,8 @@
       <label class="switch"><input type="checkbox" id="set-cb"><span class="slider"></span></label></div>
     <div class="setting"><div><b id="incognito-label">Work Incognito Mode</b><small id="incognito-help">Show Calculator as the title and use grayscale tiles</small></div>
       <label class="switch"><input type="checkbox" id="set-incognito" aria-labelledby="incognito-label" aria-describedby="incognito-help"><span class="slider"></span></label></div>
+    <div class="setting"><div><b id="local-voice-label">Prefer Local voice</b><small id="local-voice-help">Recognize words on this device. About 45 MB on first use.</small></div>
+      <label class="switch"><input type="checkbox" id="set-local-voice" aria-labelledby="local-voice-label" aria-describedby="local-voice-help"><span class="slider"></span></label></div>
     <div class="setting"><div><b id="voice-auto-submit-label">Auto-submit voice guesses</b><small id="voice-auto-submit-help">Submit recognized words from Voice and Local voice</small></div>
       <label class="switch"><input type="checkbox" id="set-voice-auto-submit" aria-labelledby="voice-auto-submit-label" aria-describedby="voice-auto-submit-help"><span class="slider"></span></label></div>
     <div class="setting"><div><b id="nsfw-label">NSFW</b><small id="nsfw-help">Allow swear words and slurs as answers in new solo games</small></div>
@@ -444,7 +449,7 @@ const store = {
 };
 const defaultStats = { played: 0, wins: 0, streak: 0, maxStreak: 0, dist: [0,0,0,0,0,0] };
 let stats = Object.assign({}, defaultStats, store.get('wordle.stats', {}));
-let settings = Object.assign({ hard: false, light: false, cb: false, nsfw: false, incognito: false, voiceAutoSubmit: false }, store.get('wordle.settings', {}));
+let settings = Object.assign({ hard: false, light: false, cb: false, nsfw: false, incognito: false, preferLocalVoice: false, voiceAutoSubmit: false }, store.get('wordle.settings', {}));
 let recent = store.get('wordle.recent', []);
 
 /* ======== State ======== */
@@ -602,7 +607,7 @@ function submit() {
   guesses.push(guess); current.fill(''); selectedColumn = null; busy = true;
   if (guess === answer || guesses.length === ROWS) cancelVoice();
   voiceButton.disabled = !voiceSession;
-  if (voiceSession) voiceStatus.textContent = 'Listening for your next guess…';
+  if (voiceSession && (useLocalVoice || settings.preferLocalVoice)) voiceStatus.textContent = 'Listening for your next guess…';
   const FLIP = 320;
   [...row.children].forEach((t, i) => {
     t.disabled = true;
@@ -666,20 +671,13 @@ function finish(win) {
 function onKey(key) {
   if (!canEditGuess()) return;
   if (key === 'Enter') {
-    // Enter can commit an interim preview before its final recognition arrives.
-    if (voiceSession?.preview) {
-      current = [...voiceSession.preview];
-      selectedColumn = null;
-      voiceSession.preview = '';
-      voiceSession.awaitingFinal = true;
-      renderCurrent();
-    }
+    keepVoiceDraft();
     submit();
     return;
   }
   const deleting = key === 'Backspace' || key === 'Delete';
   if (!deleting && !/^[a-z]$/.test(key)) return;
-  cancelVoice(true);
+  keepVoiceDraft();
   const column = selectedColumn ?? (deleting ? current.findLastIndex(Boolean) : current.indexOf(''));
   if (column < 0) return;
   current[column] = deleting ? '' : key;
@@ -694,34 +692,40 @@ const voiceErrors = {
 };
 
 function beginVoice(message) {
-  const session = { preview: '', awaitingFinal: false, pending: [], idleTimer: null, stop: null };
+  const session = { preview: '', awaitingFinal: false, pending: [], stop: null };
   voiceSession = session;
   voiceButton.textContent = 'Stop voice';
   voiceStatus.textContent = message;
   return session;
 }
 
-function finishVoice(session, message, word = '') {
+function finishVoice(session, message) {
   if (voiceSession !== session) return;
   voiceSession = null;
-  clearTimeout(session.idleTimer);
   session.stop?.();
-  voiceButton.textContent = useLocalVoice ? 'Local voice' : 'Voice';
+  $('#voice-active').hidden = true;
+  $('#btn-resume-voice').hidden = true;
+  updateVoiceButton();
   voiceStatus.textContent = message;
-  if (word) {
-    current = [...word];
-    selectedColumn = null;
-  }
-  if (!busy && !over && (word || session.preview)) renderCurrent();
+  if (!busy && !over && session.preview) renderCurrent();
   if (busy) voiceButton.disabled = true;
 }
 
-function cancelVoice(keepPreview = false) {
-  if (voiceSession) {
-    finishVoice(voiceSession, '', keepPreview ? voiceSession.preview : '');
-  } else {
-    voiceStatus.textContent = '';
-  }
+function cancelVoice() {
+  if (voiceSession) finishVoice(voiceSession, '');
+  else voiceStatus.textContent = '';
+}
+
+// Keep a spoken preview when editing or pressing Enter. Its delayed final
+// belongs to the same utterance and must not replace the edit or fill a new row.
+function keepVoiceDraft() {
+  if (!voiceSession?.preview) return;
+  current = [...voiceSession.preview];
+  selectedColumn = null;
+  voiceSession.preview = '';
+  voiceSession.awaitingFinal = true;
+  voiceSession.advance?.();
+  renderCurrent();
 }
 
 function voiceWord(transcript) {
@@ -729,26 +733,17 @@ function voiceWord(transcript) {
   return /^[a-z]{5}$/.test(word) ? word : '';
 }
 
-function resetVoiceIdle(session) {
-  clearTimeout(session.idleTimer);
-  session.idleTimer = setTimeout(() => {
-    finishVoice(session, 'Voice paused. Tap to listen again.', session.preview);
-  }, 30000);
-}
-
 function previewVoice(session, transcript) {
   if (voiceSession !== session || session.awaitingFinal || !canEditGuess()) return;
   const word = voiceWord(transcript);
   if (word === session.preview) return;
   session.preview = word;
-  if (word) resetVoiceIdle(session);
   renderCurrent();
 }
 
 function acceptVoice(session, transcript) {
   if (voiceSession !== session) return;
   const word = voiceWord(transcript);
-  resetVoiceIdle(session);
   session.preview = '';
   if (session.awaitingFinal) {
     session.awaitingFinal = false;
@@ -771,6 +766,10 @@ function acceptVoice(session, transcript) {
   }
   voiceStatus.textContent = settings.voiceAutoSubmit ? 'Listening… Say another word.' : 'Press Enter or say a replacement.';
   if (settings.voiceAutoSubmit) submit();
+}
+
+function updateVoiceButton() {
+  if (!voiceSession) voiceButton.textContent = (useLocalVoice || settings.preferLocalVoice) ? 'Local voice' : 'Voice';
 }
 
 function offerLocalVoice(session) {
@@ -799,8 +798,8 @@ function startLocalVoice() {
     session.stop = localVoice({
       listening: () => {
         if (voiceSession !== session) return;
+        $('#voice-active').hidden = false;
         voiceStatus.textContent = 'Listening… Say a five-letter word.';
-        resetVoiceIdle(session);
       },
       preview: text => previewVoice(session, text),
       result: text => acceptVoice(session, text),
@@ -821,71 +820,133 @@ function startVoice() {
   if (voiceSession) { cancelVoice(); focusGame(); return; }
   if (!canEditGuess()) return;
   focusGame();
-  if (useLocalVoice) { startLocalVoice(); return; }
+  if (useLocalVoice || settings.preferLocalVoice) { startLocalVoice(); return; }
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const session = beginVoice('Listening… Say a five-letter word.');
+  const session = beginVoice('Opening microphone…');
   if (!SpeechRecognition) {
     offerLocalVoice(session);
     return;
   }
 
-  let recognition;
-  try {
-    recognition = new SpeechRecognition();
-  } catch {
-    offerLocalVoice(session);
-    return;
+  startNativeVoice(session, SpeechRecognition);
+}
+
+function startNativeVoice(session, SpeechRecognition) {
+  let mic = null, timer, quickEnds = 0;
+  const resumeButton = $('#btn-resume-voice');
+  $('#voice-active').hidden = false;
+
+  function releaseMic() {
+    clearTimeout(timer);
+    const old = mic;
+    mic = null; // Ignore events from a retired microphone, including late finals.
+    if (old) old.abort();
   }
-  recognition.lang = navigator.languages.find(language => /^en(?:-|$)/i.test(language)) || 'en-US';
-  recognition.continuous = true;
-  recognition.interimResults = true;
-  recognition.maxAlternatives = 3;
-  let nextFinal = 0;
-  let retrySilence = false;
-  let restartTimer;
-  session.stop = () => { clearTimeout(restartTimer); recognition.abort(); };
-  recognition.onresult = event => {
-    if (voiceSession !== session) return;
-    for (let i = Math.max(event.resultIndex, nextFinal); i < event.results.length; i++) {
-      const result = event.results[i];
-      if (result.isFinal) {
-        nextFinal = i + 1;
-        const choices = Array.from(result, alternative => alternative.transcript);
-        acceptVoice(session, choices.find(text => VALID.has(voiceWord(text))) ?? choices[0]);
-      } else {
-        previewVoice(session, result[0].transcript);
-      }
+
+  session.stop = releaseMic;
+  session.advance = () => { if (mic) reconnect(mic); };
+
+  function reconnect(rec) {
+    if (mic !== rec || voiceSession !== session) return;
+    // Some phones end with only an interim word. Leave it editable.
+    if (session.preview && canEditGuess()) {
+      current = [...session.preview];
+      selectedColumn = null;
+      session.preview = '';
+      renderCurrent();
     }
-    if (event.resultIndex === event.results.length) previewVoice(session, '');
-  };
-  recognition.onerror = ({ error }) => {
-    if (voiceSession !== session) return;
-    if (error === 'no-speech') { retrySilence = true; return; }
-    if (['network', 'service-not-allowed', 'language-not-supported'].includes(error)) offerLocalVoice(session);
-    else finishVoice(session, voiceErrors[error] || 'Voice input failed. Try again.');
-  };
-  recognition.onend = () => {
-    if (voiceSession !== session) return;
-    // Some browsers end after each utterance even in continuous mode.
-    if ((nextFinal || retrySilence || session.awaitingFinal) && !session.preview) {
-      nextFinal = 0;
-      session.awaitingFinal = false;
-      restartTimer = setTimeout(() => {
-        if (voiceSession !== session) return;
-        try { recognition.start(); }
-        catch { finishVoice(session, 'Voice paused. Tap to listen again.'); }
-      }, retrySilence ? 350 : 0);
-      retrySilence = false;
+    session.awaitingFinal = false;
+    releaseMic();
+    if (quickEnds >= 3) {
+      voiceStatus.textContent = 'Microphone paused.';
+      resumeButton.hidden = false;
       return;
     }
-    finishVoice(session, 'Voice paused. Tap to listen again.', session.preview);
-  };
-  try {
-    recognition.start();
-    resetVoiceIdle(session);
-  } catch {
-    offerLocalVoice(session);
+    voiceStatus.textContent = 'Reconnecting microphone…';
+    timer = setTimeout(() => listen(false), 200);
   }
+
+  function listen(tapped) {
+    if (voiceSession !== session) return;
+    resumeButton.hidden = true;
+    voiceStatus.textContent = 'Opening microphone…';
+    const started = Date.now();
+    let rec;
+    try {
+      rec = new SpeechRecognition();
+      mic = rec;
+      rec.lang = navigator.languages?.find(language => /^en(?:-|$)/i.test(language)) || 'en-US';
+      // One utterance per recognizer also works on phones that stop delivering
+      // results after the first final in continuous mode.
+      rec.continuous = false;
+      rec.interimResults = true;
+      rec.maxAlternatives = 3;
+      let finalSeen = false;
+
+      function endTurn() {
+        if (mic !== rec) return;
+        if (!finalSeen && Date.now() - started < 2500) quickEnds++;
+        else quickEnds = 0;
+        reconnect(rec);
+      }
+
+      function waitForEnd() {
+        clearTimeout(timer);
+        // A final, speechend or error may arrive without the matching end event.
+        timer = setTimeout(endTurn, 1200);
+      }
+
+      rec.onstart = () => {
+        if (mic !== rec) return;
+        clearTimeout(timer);
+        // Renew a silent transport while keeping the player's voice mode on.
+        timer = setTimeout(endTurn, 45000);
+        voiceStatus.textContent = current.every(Boolean) ? 'Listening… Press Enter or say a replacement.' : 'Listening… Say a five-letter word.';
+      };
+      rec.onresult = event => {
+        if (mic !== rec || finalSeen) return;
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const result = event.results[i];
+          if (!result.isFinal) {
+            previewVoice(session, result[0].transcript);
+            // Some engines leave a complete word interim until asked to stop.
+            clearTimeout(timer);
+            timer = setTimeout(() => { if (mic === rec) { waitForEnd(); rec.stop(); } }, 1500);
+            continue;
+          }
+          finalSeen = true;
+          const choices = Array.from(result, alternative => alternative.transcript);
+          acceptVoice(session, choices.find(text => VALID.has(voiceWord(text))) ?? choices[0]);
+          if (mic === rec) {
+            waitForEnd();
+            rec.stop();
+          }
+          return;
+        }
+        if (event.resultIndex === event.results.length) previewVoice(session, '');
+      };
+      rec.onspeechend = () => { if (mic === rec) { waitForEnd(); rec.stop(); } };
+      rec.onaudioend = () => { if (mic === rec) waitForEnd(); };
+      rec.onend = endTurn;
+      rec.onerror = ({ error }) => {
+        if (mic !== rec) return;
+        if (error === 'aborted' || error === 'no-speech') { endTurn(); return; }
+        if (!tapped && error === 'audio-capture') { quickEnds++; reconnect(rec); return; }
+        if (!tapped && error === 'not-allowed') { quickEnds = 3; reconnect(rec); return; }
+        if (['network', 'service-not-allowed', 'language-not-supported'].includes(error)) offerLocalVoice(session);
+        else finishVoice(session, voiceErrors[error] || 'Voice input failed. Try again.');
+      };
+      // A user tap can open a permission prompt. Only time out automatic starts.
+      if (!tapped) timer = setTimeout(() => { quickEnds++; reconnect(rec); }, 5000);
+      rec.start();
+    } catch {
+      if (tapped || !rec) offerLocalVoice(session);
+      else { quickEnds = 3; reconnect(rec); }
+    }
+  }
+
+  resumeButton.onclick = () => { quickEnds = 0; focusGame(); listen(true); };
+  listen(true);
 }
 
 /* ======== UI: toast / modals ======== */
@@ -997,6 +1058,8 @@ function applySettings() {
   document.querySelector('meta[name=theme-color]').content = settings.light ? '#f7f7f5' : '#121214';
   $('#set-hard').checked = settings.hard; $('#set-light').checked = settings.light; $('#set-cb').checked = settings.cb;
   $('#set-incognito').checked = settings.incognito;
+  $('#set-local-voice').checked = settings.preferLocalVoice;
+  updateVoiceButton();
   $('#set-voice-auto-submit').checked = settings.voiceAutoSubmit;
   $('#set-nsfw').checked = settings.nsfw;
   $('#bank-info').textContent = `${soloAnswers().length.toLocaleString()} solo answers · ${VALID.size.toLocaleString()} accepted guesses`;
@@ -1018,7 +1081,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) cance
 boardEl.addEventListener('click', e => {
   const tile = e.target.closest('button.tile:enabled');
   if (!tile || !canEditGuess()) return;
-  cancelVoice(true);
+  keepVoiceDraft();
   const column = Number(tile.dataset.column);
   selectedColumn = selectedColumn === column ? null : column;
   renderCurrent();
@@ -1050,6 +1113,7 @@ $('#set-hard').onchange = e => {
 $('#set-light').onchange = e => { settings.light = e.target.checked; applySettings(); };
 $('#set-cb').onchange = e => { settings.cb = e.target.checked; applySettings(); };
 $('#set-incognito').onchange = e => { settings.incognito = e.target.checked; applySettings(); };
+$('#set-local-voice').onchange = e => { settings.preferLocalVoice = e.target.checked; useLocalVoice = false; applySettings(); };
 $('#set-voice-auto-submit').onchange = e => { settings.voiceAutoSubmit = e.target.checked; applySettings(); };
 $('#set-nsfw').onchange = e => { settings.nsfw = e.target.checked; applySettings(); };
 $('#reset-stats').onclick = () => {
