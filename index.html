@@ -350,7 +350,7 @@
     <p><b>I</b> is in the word but in the wrong spot.</p>
     <div class="ex"><div class="tile">V</div><div class="tile">A</div><div class="tile">G</div><div class="tile absent">U</div><div class="tile">E</div></div>
     <p><b>U</b> is not in the word anywhere.</p>
-    <p>Tap a tile to replace its letter or use Backspace to clear it. Tap <b>Voice</b> once, then say one five-letter word at a time with a short pause between guesses. Press Enter for each word, or turn on auto-submit in Settings. Voice mode stays active between guesses. If your phone pauses the microphone, tap <b>Resume mic</b>. Tap <b>Stop voice</b> to finish.</p>
+    <p>Tap a tile to replace its letter or use Backspace to clear it. Tap <b>Voice</b> once, then say a word or spell it, like “C R A N E.” For a tricky letter, say “B as in banana.” Tap a tile first to replace its letter. Press Enter for each word, or turn on auto-submit in Settings. Voice mode stays active between guesses. If your phone pauses the microphone, tap <b>Resume mic</b>. Tap <b>Stop voice</b> to finish.</p>
     <p style="color:var(--muted)">Hit <b>Play</b> any time for a new random word — there's no daily limit.</p>
     <p style="color:var(--muted)">In <b data-battle-title>Wordle Battle</b>, enter the same battle number as a friend and compare how many guesses you each took.</p>
   </div>
@@ -371,7 +371,7 @@
       <label class="switch"><input type="checkbox" id="set-incognito" aria-labelledby="incognito-label" aria-describedby="incognito-help"><span class="slider"></span></label></div>
     <div class="setting"><div><b id="local-voice-label">Prefer Local voice</b><small id="local-voice-help">Recognize words on this device. About 45 MB on first use.</small></div>
       <label class="switch"><input type="checkbox" id="set-local-voice" aria-labelledby="local-voice-label" aria-describedby="local-voice-help"><span class="slider"></span></label></div>
-    <div class="setting"><div><b id="voice-auto-submit-label">Auto-submit voice guesses</b><small id="voice-auto-submit-help">Submit recognized words from Voice and Local voice</small></div>
+    <div class="setting"><div><b id="voice-auto-submit-label">Auto-submit voice guesses</b><small id="voice-auto-submit-help">Submit a complete spoken or spelled guess</small></div>
       <label class="switch"><input type="checkbox" id="set-voice-auto-submit" aria-labelledby="voice-auto-submit-label" aria-describedby="voice-auto-submit-help"><span class="slider"></span></label></div>
     <div class="setting"><div><b id="nsfw-label">NSFW</b><small id="nsfw-help">Allow swear words and slurs as answers in new solo games</small></div>
       <label class="switch"><input type="checkbox" id="set-nsfw" aria-labelledby="nsfw-label" aria-describedby="nsfw-help"><span class="slider"></span></label></div>
@@ -561,7 +561,7 @@ function renderCurrent() {
     const selected = !preview && i === selectedColumn;
     tile.disabled = false;
     tile.classList.toggle('selected', selected);
-    tile.classList.toggle('voice-preview', Boolean(preview));
+    tile.classList.toggle('voice-preview', Boolean(preview) && letter !== current[i]);
     tile.removeAttribute('aria-hidden');
     tile.setAttribute('aria-pressed', selected);
     tile.setAttribute('aria-label', `Letter ${i + 1}, ${letter ? letter.toUpperCase() : 'empty'}`);
@@ -627,7 +627,7 @@ function submit() {
     else if (guesses.length === ROWS) finish(false);
     else {
       renderCurrent();
-      while (!busy && voiceSession?.pending.length) acceptVoice(voiceSession, voiceSession.pending.shift());
+      while (!busy && voiceSession?.pending.length) applyVoiceInput(voiceSession.pending.shift());
     }
   }, (COLS - 1) * FLIP + 520);
 }
@@ -692,7 +692,7 @@ const voiceErrors = {
 };
 
 function beginVoice(message) {
-  const session = { preview: '', awaitingFinal: false, pending: [], stop: null };
+  const session = { preview: null, awaitingFinal: false, pending: [], stop: null };
   voiceSession = session;
   voiceButton.textContent = 'Stop voice';
   voiceStatus.textContent = message;
@@ -722,49 +722,94 @@ function keepVoiceDraft() {
   if (!voiceSession?.preview) return;
   current = [...voiceSession.preview];
   selectedColumn = null;
-  voiceSession.preview = '';
+  voiceSession.preview = null;
   voiceSession.awaitingFinal = true;
   voiceSession.advance?.();
   renderCurrent();
 }
 
-function voiceWord(transcript) {
-  const word = transcript.toLowerCase().replace(/^[\p{P}\s]+|[\p{P}\s]+$/gu, '');
-  return /^[a-z]{5}$/.test(word) ? word : '';
+// Common spellings returned by English speech recognizers for letter names.
+const letterNames = new Map();
+for (const names of [
+  'a ay aye eh', 'b be bee', 'c see sea cee', 'd dee', 'e ee',
+  'f ef eff', 'g gee', 'h aitch haitch', 'i eye', 'j jay', 'k kay',
+  'l el ell', 'm em', 'n en', 'o oh owe', 'p pea pee', 'q cue queue',
+  'r are ar our', 's es ess', 't tea tee', 'u you ewe', 'v vee',
+  'w', 'x ex', 'y why wye', 'z zee zed'
+]) {
+  for (const name of names.split(' ')) letterNames.set(name, names[0]);
+}
+
+function parseVoiceInput(transcript) {
+  const text = transcript.toLowerCase().replace(/[.,!?:;–—-]+/g, ' ').trim()
+    .replace(/\s+/g, ' ').replace(/\bdouble (?:u|you)\b/g, 'w');
+  // Keep five-letter guesses such as QUEUE. "Letter Q" explicitly means Q.
+  if (/^[a-z]{5}$/.test(text)) return { word: text };
+  const spelling = text.replace(/^(?:(?:the )?letters?|spell) /, '');
+  // The example disambiguates sound-alikes even when the first letter was misheard.
+  const example = spelling.match(/^(?:[a-z]+ )?as in ([a-z]+)$/);
+  if (example) return { letters: example[1][0] };
+  const letters = spelling.split(' ').map(name => letterNames.get(name));
+  if (letters.length <= COLS && letters.every(Boolean)) return { letters: letters.join('') };
+  // Dictation sometimes joins initials ("CR") or renders "spell crane" as one word.
+  if (/^(?:spell|letters) /.test(text) && /^[a-z]{1,5}$/.test(spelling)) return { letters: spelling };
+  if (/^[A-Z]{2,4}[.!?]?$/.test(transcript.trim())) return { letters: text };
+  return null;
+}
+
+function voiceDraft(input) {
+  if (input.word) return [...input.word];
+  const draft = [...current];
+  let column = selectedColumn;
+  for (const letter of input.letters) {
+    column ??= draft.indexOf('');
+    if (column < 0) return null;
+    draft[column] = letter;
+    column = null;
+  }
+  return draft;
 }
 
 function previewVoice(session, transcript) {
   if (voiceSession !== session || session.awaitingFinal || !canEditGuess()) return;
-  const word = voiceWord(transcript);
-  if (word === session.preview) return;
-  session.preview = word;
+  const input = parseVoiceInput(transcript);
+  const draft = input && voiceDraft(input);
+  if (draft?.join('|') === session.preview?.join('|')) return;
+  session.preview = draft;
   renderCurrent();
 }
 
 function acceptVoice(session, transcript) {
   if (voiceSession !== session) return;
-  const word = voiceWord(transcript);
-  session.preview = '';
+  const input = parseVoiceInput(transcript);
+  session.preview = null;
   if (session.awaitingFinal) {
     session.awaitingFinal = false;
     return;
   }
   if (busy) {
-    // A final result can arrive while the previous row is still flipping.
-    if (word && session.pending.length < ROWS - guesses.length) session.pending.push(word);
+    // Keep confirmed letters in order while the previous guess is revealing.
+    if (input && session.pending.length < (ROWS - guesses.length) * COLS) session.pending.push(input);
     return;
   }
-  if (!canEditGuess()) return;
-  if (word) {
-    current = [...word];
-    selectedColumn = null;
+  if (canEditGuess()) applyVoiceInput(input);
+}
+
+function applyVoiceInput(input) {
+  const draft = input && voiceDraft(input);
+  if (!draft) {
+    renderCurrent();
+    voiceStatus.textContent = input ? 'Letters won’t fit. Tap a tile to replace one letter.' : 'Try one letter, like “B as in banana.”';
+    return;
   }
+  current = draft;
+  selectedColumn = null;
   renderCurrent();
-  if (!word) {
-    voiceStatus.textContent = 'Listening… Say one five-letter word at a time.';
+  if (current.includes('')) {
+    voiceStatus.textContent = 'Listening for the next letter…';
     return;
   }
-  voiceStatus.textContent = settings.voiceAutoSubmit ? 'Listening… Say another word.' : 'Press Enter or say a replacement.';
+  voiceStatus.textContent = settings.voiceAutoSubmit ? 'Listening… Say another guess.' : 'Press Enter or tap a letter to change it.';
   if (settings.voiceAutoSubmit) submit();
 }
 
@@ -799,7 +844,7 @@ function startLocalVoice() {
       listening: () => {
         if (voiceSession !== session) return;
         $('#voice-active').hidden = false;
-        voiceStatus.textContent = 'Listening… Say a five-letter word.';
+        voiceStatus.textContent = 'Listening… Say a word or letters.';
       },
       preview: text => previewVoice(session, text),
       result: text => acceptVoice(session, text),
@@ -852,7 +897,7 @@ function startNativeVoice(session, SpeechRecognition) {
     if (session.preview && canEditGuess()) {
       current = [...session.preview];
       selectedColumn = null;
-      session.preview = '';
+      session.preview = null;
       renderCurrent();
     }
     session.awaitingFinal = false;
@@ -901,7 +946,7 @@ function startNativeVoice(session, SpeechRecognition) {
         clearTimeout(timer);
         // Renew a silent transport while keeping the player's voice mode on.
         timer = setTimeout(endTurn, 45000);
-        voiceStatus.textContent = current.every(Boolean) ? 'Listening… Press Enter or say a replacement.' : 'Listening… Say a five-letter word.';
+        voiceStatus.textContent = current.every(Boolean) ? 'Listening… Press Enter or say a replacement.' : 'Listening… Say a word or letters.';
       };
       rec.onresult = event => {
         if (mic !== rec || finalSeen) return;
@@ -916,7 +961,10 @@ function startNativeVoice(session, SpeechRecognition) {
           }
           finalSeen = true;
           const choices = Array.from(result, alternative => alternative.transcript);
-          acceptVoice(session, choices.find(text => VALID.has(voiceWord(text))) ?? choices[0]);
+          acceptVoice(session, choices.find(text => {
+            const input = parseVoiceInput(text);
+            return input && (input.letters || VALID.has(input.word));
+          }) ?? choices[0]);
           if (mic === rec) {
             waitForEnd();
             rec.stop();
