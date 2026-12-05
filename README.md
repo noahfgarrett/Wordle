@@ -10,7 +10,7 @@ For **Wordle Battle**, pick a number from 1 to 9,999,999 and have a friend enter
 - Battle and default solo play use the standard list of 1,685 answers. Enable **NSFW** in Settings to allow the expanded list of 1,922 answers in new solo games.
 - On-screen keyboard for phones, plus physical keyboard support
 - Tap a tile in the current row to replace that letter or clear it with Backspace
-- Tap **Voice** and say a five-letter word. The game can show a preview as soon as the browser hears a word, and Enter submits the guess.
+- Tap **Voice** once and say one five-letter word at a time with a short pause between words. Press Enter to submit a filled guess, or say a replacement. Voice stays on between turns until you tap **Stop voice**, leave the game, or pause for 30 seconds.
 - If the browser speech service is unavailable, **Local voice** can use a permitted microphone and recognize speech on the device. The first use downloads about 45 MB. Tap **Local voice** again when it says it's ready.
 - Enable **Auto-submit voice guesses** in Settings to submit confirmed words from either voice mode automatically.
 - Stats, streaks and guess distribution saved in your browser

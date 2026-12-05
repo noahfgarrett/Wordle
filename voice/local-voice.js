@@ -33,13 +33,12 @@ export async function loadLocalVoice() {
 
 function listen(model, callbacks) {
   const audio = new AudioContext();
-  let stream, source, capture, recognizer, timer;
+  let stream, source, capture, recognizer;
   let stopped = false;
 
   function stop() {
     if (stopped) return;
     stopped = true;
-    clearTimeout(timer);
     stream?.getTracks().forEach(track => track.stop());
     source?.disconnect();
     if (capture) {
@@ -68,7 +67,6 @@ function listen(model, callbacks) {
     // The worklet sends samples to the recognizer and outputs silence to the speakers.
     source.connect(capture).connect(audio.destination);
     callbacks.listening();
-    timer = setTimeout(callbacks.timeout, 8000);
   }).catch(error => {
     if (stopped) return;
     callbacks.error(error);

@@ -347,7 +347,7 @@
     <p><b>I</b> is in the word but in the wrong spot.</p>
     <div class="ex"><div class="tile">V</div><div class="tile">A</div><div class="tile">G</div><div class="tile absent">U</div><div class="tile">E</div></div>
     <p><b>U</b> is not in the word anywhere.</p>
-    <p>Tap a tile to replace its letter or use Backspace to clear it. Tap <b>Voice</b> to say a five-letter word. Turn on auto-submit in Settings to skip pressing Enter.</p>
+    <p>Tap a tile to replace its letter or use Backspace to clear it. Tap <b>Voice</b> once, then say one five-letter word at a time with a short pause between guesses. Press Enter for each word, or turn on auto-submit in Settings. Tap <b>Stop voice</b> to finish.</p>
     <p style="color:var(--muted)">Hit <b>Play</b> any time for a new random word — there's no daily limit.</p>
     <p style="color:var(--muted)">In <b data-battle-title>Wordle Battle</b>, enter the same battle number as a friend and compare how many guesses you each took.</p>
   </div>
@@ -599,7 +599,10 @@ function submit() {
   if (settings.hard) { const e = hardModeError(guess); if (e) { toast(e); shakeRow(); return; } }
 
   const res = score(guess, answer), row = rowEl(guesses.length);
-  guesses.push(guess); current.fill(''); selectedColumn = null; busy = true; voiceButton.disabled = true;
+  guesses.push(guess); current.fill(''); selectedColumn = null; busy = true;
+  if (guess === answer || guesses.length === ROWS) cancelVoice();
+  voiceButton.disabled = !voiceSession;
+  if (voiceSession) voiceStatus.textContent = 'Listening for your next guess…';
   const FLIP = 320;
   [...row.children].forEach((t, i) => {
     t.disabled = true;
@@ -617,7 +620,10 @@ function submit() {
     updateKeys(guess, res); busy = false;
     if (guess === answer) finish(true);
     else if (guesses.length === ROWS) finish(false);
-    else renderCurrent();
+    else {
+      renderCurrent();
+      while (!busy && voiceSession?.pending.length) acceptVoice(voiceSession, voiceSession.pending.shift());
+    }
   }, (COLS - 1) * FLIP + 520);
 }
 
@@ -659,7 +665,18 @@ function finish(win) {
 
 function onKey(key) {
   if (!canEditGuess()) return;
-  if (key === 'Enter') { cancelVoice(true); submit(); return; }
+  if (key === 'Enter') {
+    // Enter can commit an interim preview before its final recognition arrives.
+    if (voiceSession?.preview) {
+      current = [...voiceSession.preview];
+      selectedColumn = null;
+      voiceSession.preview = '';
+      voiceSession.awaitingFinal = true;
+      renderCurrent();
+    }
+    submit();
+    return;
+  }
   const deleting = key === 'Backspace' || key === 'Delete';
   if (!deleting && !/^[a-z]$/.test(key)) return;
   cancelVoice(true);
@@ -673,14 +690,13 @@ function onKey(key) {
 /* ======== Voice input ======== */
 const voiceErrors = {
   'not-allowed': 'Allow microphone access to use Voice.',
-  'audio-capture': 'Microphone unavailable.',
-  'no-speech': 'No speech heard. Try again.'
+  'audio-capture': 'Microphone unavailable.'
 };
 
 function beginVoice(message) {
-  const session = { preview: '', stop: null };
+  const session = { preview: '', awaitingFinal: false, pending: [], idleTimer: null, stop: null };
   voiceSession = session;
-  voiceButton.textContent = 'Cancel voice';
+  voiceButton.textContent = 'Stop voice';
   voiceStatus.textContent = message;
   return session;
 }
@@ -688,6 +704,7 @@ function beginVoice(message) {
 function finishVoice(session, message, word = '') {
   if (voiceSession !== session) return;
   voiceSession = null;
+  clearTimeout(session.idleTimer);
   session.stop?.();
   voiceButton.textContent = useLocalVoice ? 'Local voice' : 'Voice';
   voiceStatus.textContent = message;
@@ -695,7 +712,8 @@ function finishVoice(session, message, word = '') {
     current = [...word];
     selectedColumn = null;
   }
-  if (word || session.preview) renderCurrent();
+  if (!busy && !over && (word || session.preview)) renderCurrent();
+  if (busy) voiceButton.disabled = true;
 }
 
 function cancelVoice(keepPreview = false) {
@@ -711,22 +729,48 @@ function voiceWord(transcript) {
   return /^[a-z]{5}$/.test(word) ? word : '';
 }
 
+function resetVoiceIdle(session) {
+  clearTimeout(session.idleTimer);
+  session.idleTimer = setTimeout(() => {
+    finishVoice(session, 'Voice paused. Tap to listen again.', session.preview);
+  }, 30000);
+}
+
 function previewVoice(session, transcript) {
-  if (voiceSession !== session || !canEditGuess()) return;
+  if (voiceSession !== session || session.awaitingFinal || !canEditGuess()) return;
   const word = voiceWord(transcript);
   if (word === session.preview) return;
   session.preview = word;
+  if (word) resetVoiceIdle(session);
   renderCurrent();
 }
 
-function acceptVoice(session, transcript, confirmed = false) {
-  if (voiceSession !== session || !canEditGuess()) return;
+function acceptVoice(session, transcript) {
+  if (voiceSession !== session) return;
   const word = voiceWord(transcript);
-  if (!word) { finishVoice(session, 'Say one five-letter word and try again.'); return; }
-
-  const autoSubmit = confirmed && settings.voiceAutoSubmit;
-  finishVoice(session, autoSubmit ? '' : 'Guess filled. Press Enter to submit.', word);
-  if (autoSubmit) submit();
+  resetVoiceIdle(session);
+  session.preview = '';
+  if (session.awaitingFinal) {
+    session.awaitingFinal = false;
+    return;
+  }
+  if (busy) {
+    // A final result can arrive while the previous row is still flipping.
+    if (word && session.pending.length < ROWS - guesses.length) session.pending.push(word);
+    return;
+  }
+  if (!canEditGuess()) return;
+  if (word) {
+    current = [...word];
+    selectedColumn = null;
+  }
+  renderCurrent();
+  if (!word) {
+    voiceStatus.textContent = 'Listening… Say one five-letter word at a time.';
+    return;
+  }
+  voiceStatus.textContent = settings.voiceAutoSubmit ? 'Listening… Say another word.' : 'Press Enter or say a replacement.';
+  if (settings.voiceAutoSubmit) submit();
 }
 
 function offerLocalVoice(session) {
@@ -753,13 +797,13 @@ function startLocalVoice() {
 
   try {
     session.stop = localVoice({
-      listening: () => { if (voiceSession === session) voiceStatus.textContent = 'Listening… Say a five-letter word.'; },
-      preview: text => previewVoice(session, text),
-      result: text => acceptVoice(session, text, true),
-      timeout: () => {
-        if (session.preview) acceptVoice(session, session.preview);
-        else finishVoice(session, 'No word heard. Try again.');
+      listening: () => {
+        if (voiceSession !== session) return;
+        voiceStatus.textContent = 'Listening… Say a five-letter word.';
+        resetVoiceIdle(session);
       },
+      preview: text => previewVoice(session, text),
+      result: text => acceptVoice(session, text),
       error: error => {
         const denied = error.name === 'NotAllowedError' || error.name === 'SecurityError';
         const unavailable = error.name === 'NotFoundError' || error.name === 'NotReadableError';
@@ -774,9 +818,9 @@ function startLocalVoice() {
 }
 
 function startVoice() {
+  if (voiceSession) { cancelVoice(); focusGame(); return; }
   if (!canEditGuess()) return;
   focusGame();
-  if (voiceSession) { cancelVoice(); return; }
   if (useLocalVoice) { startLocalVoice(); return; }
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   const session = beginVoice('Listening… Say a five-letter word.');
@@ -792,27 +836,53 @@ function startVoice() {
     offerLocalVoice(session);
     return;
   }
-  session.stop = () => recognition.abort();
   recognition.lang = navigator.languages.find(language => /^en(?:-|$)/i.test(language)) || 'en-US';
-  recognition.continuous = false;
+  recognition.continuous = true;
   recognition.interimResults = true;
+  recognition.maxAlternatives = 3;
+  let nextFinal = 0;
+  let retrySilence = false;
+  let restartTimer;
+  session.stop = () => { clearTimeout(restartTimer); recognition.abort(); };
   recognition.onresult = event => {
-    const result = event.results[event.resultIndex];
-    if (result.isFinal) acceptVoice(session, result[0].transcript, true);
-    else previewVoice(session, result[0].transcript);
+    if (voiceSession !== session) return;
+    for (let i = Math.max(event.resultIndex, nextFinal); i < event.results.length; i++) {
+      const result = event.results[i];
+      if (result.isFinal) {
+        nextFinal = i + 1;
+        const choices = Array.from(result, alternative => alternative.transcript);
+        acceptVoice(session, choices.find(text => VALID.has(voiceWord(text))) ?? choices[0]);
+      } else {
+        previewVoice(session, result[0].transcript);
+      }
+    }
+    if (event.resultIndex === event.results.length) previewVoice(session, '');
   };
-  recognition.onspeechend = () => { if (voiceSession === session) recognition.stop(); };
   recognition.onerror = ({ error }) => {
     if (voiceSession !== session) return;
+    if (error === 'no-speech') { retrySilence = true; return; }
     if (['network', 'service-not-allowed', 'language-not-supported'].includes(error)) offerLocalVoice(session);
     else finishVoice(session, voiceErrors[error] || 'Voice input failed. Try again.');
   };
   recognition.onend = () => {
-    if (session.preview) acceptVoice(session, session.preview);
-    else finishVoice(session, 'No word heard. Try again.');
+    if (voiceSession !== session) return;
+    // Some browsers end after each utterance even in continuous mode.
+    if ((nextFinal || retrySilence || session.awaitingFinal) && !session.preview) {
+      nextFinal = 0;
+      session.awaitingFinal = false;
+      restartTimer = setTimeout(() => {
+        if (voiceSession !== session) return;
+        try { recognition.start(); }
+        catch { finishVoice(session, 'Voice paused. Tap to listen again.'); }
+      }, retrySilence ? 350 : 0);
+      retrySilence = false;
+      return;
+    }
+    finishVoice(session, 'Voice paused. Tap to listen again.', session.preview);
   };
   try {
     recognition.start();
+    resetVoiceIdle(session);
   } catch {
     offerLocalVoice(session);
   }
@@ -943,6 +1013,7 @@ document.addEventListener('keydown', e => {
   if ($('#game').classList.contains('active')) { onKey(k); if (k === 'Enter') e.preventDefault(); }
   else if ($('#home').classList.contains('active') && e.key === 'Enter') $('#btn-play').click();
 });
+window.addEventListener('pagehide', () => cancelVoice());
 document.addEventListener('visibilitychange', () => { if (document.hidden) cancelVoice(); });
 boardEl.addEventListener('click', e => {
   const tile = e.target.closest('button.tile:enabled');
