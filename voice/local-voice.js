@@ -34,11 +34,14 @@ export async function loadLocalVoice() {
 function listen(model, callbacks) {
   const audio = new AudioContext();
   let stream, source, capture, recognizer;
-  let stopped = false;
+  let stopped = false, healthTimer, phraseTimer;
+  let lastFrame, lastReply, mutedSince;
 
   function stop() {
     if (stopped) return;
     stopped = true;
+    clearInterval(healthTimer);
+    clearTimeout(phraseTimer);
     stream?.getTracks().forEach(track => track.stop());
     source?.disconnect();
     if (capture) {
@@ -49,24 +52,62 @@ function listen(model, callbacks) {
     audio.close().catch(() => {});
   }
 
-  const microphone = navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } }).then(input => {
+  const microphone = navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }).then(input => {
     if (stopped) input.getTracks().forEach(track => track.stop());
-    else stream = input;
+    else {
+      stream = input;
+      lastFrame = lastReply = performance.now();
+      const track = stream.getAudioTracks()[0];
+      healthTimer = setInterval(() => {
+        const now = performance.now();
+        if (!track || track.readyState === 'ended' || now - lastFrame > 5500 ||
+            now - lastReply > 15000 || (mutedSince != null && now - mutedSince > 5500)) {
+          stop();
+          if (callbacks.interrupted) callbacks.interrupted();
+          else callbacks.error(new Error('Microphone interrupted'));
+        }
+        mutedSince = track?.muted ? (mutedSince ?? now) : null;
+      }, 1000);
+    }
   });
 
   Promise.all([microphone, audio.resume(), audio.audioWorklet.addModule(captureURL)]).then(() => {
     if (stopped) return;
     recognizer = new model.KaldiRecognizer(audio.sampleRate);
-    recognizer.on('partialresult', ({ result }) => { if (!stopped) callbacks.preview(result.partial); });
-    recognizer.on('result', ({ result }) => { if (!stopped && result.text) callbacks.result(result.text); });
+    let ready = false;
+    function heardAudio() {
+      lastReply = performance.now();
+      if (ready) return;
+      ready = true;
+      callbacks.listening();
+    }
+    recognizer.on('partialresult', ({ result }) => {
+      if (stopped) return;
+      heardAudio();
+      callbacks.preview(result.partial);
+      // Background conversation can prevent Vosk from finding a natural pause.
+      if (result.partial && phraseTimer == null) {
+        phraseTimer = setTimeout(() => recognizer.retrieveFinalResult(), 4500);
+      }
+    });
+    recognizer.on('result', ({ result }) => {
+      if (stopped) return;
+      heardAudio();
+      clearTimeout(phraseTimer);
+      phraseTimer = null;
+      callbacks.result(result.text);
+    });
     recognizer.on('error', ({ error }) => { if (!stopped) callbacks.error(new Error(error)); });
 
     source = audio.createMediaStreamSource(stream);
     capture = new AudioWorkletNode(audio, 'speech-capture', { channelCount: 1 });
-    capture.port.onmessage = ({ data }) => { if (!stopped) recognizer.acceptWaveformFloat(data, audio.sampleRate); };
+    capture.port.onmessage = ({ data }) => {
+      if (stopped) return;
+      lastFrame = performance.now();
+      recognizer.acceptWaveformFloat(data, audio.sampleRate);
+    };
     // The worklet sends samples to the recognizer and outputs silence to the speakers.
     source.connect(capture).connect(audio.destination);
-    callbacks.listening();
   }).catch(error => {
     if (stopped) return;
     callbacks.error(error);
