@@ -6,7 +6,7 @@ Guess the hidden 5-letter word in 6 tries. Every time you hit **Play** you get a
 
 For **Wordle Battle**, pick a number from 1 to 9,999,999 and have a friend enter the same number. You'll both get the same word. Compare scores to see who solved it in fewer guesses. Use **Share** after a game to copy your `3/6`-style score and the colored square grid. Battle results include the battle number.
 
-**Wordle500** gives you eight guesses at a random word with five distinct letters. Each row shows three counts. Exact means right letter and position, Moved means right letter in another spot, and Out counts unmatched letters. Aim for 5 · 0 · 0. Tap a letter in a past guess to track it across rows. Hard mode requires guesses to fit all previous totals. Wordle500 has its own statistics and shares only counts.
+**Wordle500** gives you eight guesses at a random word with five distinct letters. Each row shows three counts. Exact means right letter and position, Moved means right letter in another spot, and Out counts unmatched letters. Aim for 5 · 0 · 0. Tap a submitted tile to cycle through red, yellow, green, and clear. Each mark belongs to that tile alone. A guess with five misses turns red immediately. Five exact matches turn the row green and open the results. Hard mode requires guesses to fit all previous totals. Wordle500 has its own statistics and shares only counts.
 
 - All modes accept 12,713 guesses, including five-letter profanity and slurs
 - Battle and default solo play use the standard list of 1,685 answers. Enable **NSFW** in Settings to allow the expanded list of 1,922 answers in new solo games. Wordle500 draws from the same selected pool and excludes answers with repeated letters.
