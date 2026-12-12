@@ -113,6 +113,33 @@
     display: grid; grid-template-rows: repeat(6, var(--tile)); gap: 6px;
   }
   .row { display: grid; grid-template-columns: repeat(5, var(--tile)); gap: 6px; }
+  /* Wordle500 uses one count per category, with no automatic letter colors. */
+  .count-mode .board-wrap { container-type: size; }
+  .count-mode .board {
+    --gap: clamp(3px, 1cqh, 6px);
+    --clues: clamp(126px, 36cqw, 165px);
+    --tile: min(58px, (100cqw - var(--clues) - 5 * var(--gap) - 26px) / 5, (100cqh - 24px - 8 * var(--gap)) / 8);
+    grid-template-rows: 24px repeat(8, var(--tile));
+    gap: var(--gap);
+  }
+  .count-mode .row { grid-template-columns: repeat(5, var(--tile)) var(--clues); gap: var(--gap); }
+  .count-heading { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); }
+  .count-heading strong { color: var(--text); }
+  .counts { display: grid; grid-template-columns: repeat(3, 1fr); align-items: center; text-align: center; width: var(--clues); padding-left: 6px; }
+  .count-heading .counts { font-size: clamp(10px, 3cqw, 13px); font-weight: 700; color: var(--text); }
+  .row .counts { font-size: clamp(15px, calc(var(--tile) * .48), 24px); font-weight: 750; font-variant-numeric: tabular-nums; }
+  .row .counts span { display: grid; place-items: center; margin: auto; width: min(90%, var(--tile)); aspect-ratio: 1; border-radius: 50%; }
+  .row .counts span:empty { background: var(--border); width: 5px; }
+  .counts span:nth-child(1) { --clue: var(--correct); }
+  .counts span:nth-child(2) { --clue: var(--present); }
+  .counts span:nth-child(3) { --clue: #d76161; }
+  body:is(.colorblind, .incognito) .counts span:nth-child(3) { --clue: var(--muted); }
+  .count-heading .counts span { border-bottom: 3px solid var(--clue); padding-bottom: 3px; margin-inline: 2px; }
+  .row .counts span:not(:empty) { background: color-mix(in srgb, var(--clue) 25%, var(--bg)); color: var(--text); animation: pop .16s; }
+  .count-mode .tile:enabled:not(.recorded) { border-color: var(--border-filled); }
+  .row .tile.recorded { border-color: transparent; background: var(--panel); }
+  .count-mode .tile.tracked, .count-mode .key.tracked { box-shadow: inset 0 0 0 2px var(--text); }
+  body:has(.count-mode.active) header h1 { font-size: clamp(15px, 5.2vw, 24px); letter-spacing: 1px; }
   .row.shake { animation: shake .5s; }
   @keyframes shake {
     10%,90%{transform:translateX(-2px)} 20%,80%{transform:translateX(4px)}
@@ -258,6 +285,9 @@
       column-gap: 8px; align-items: center;
     }
     .battle-label { grid-column: 1 / -1; text-align: center; }
+    #game.count-mode { max-width: 920px; }
+    .count-mode .board-wrap { align-self: stretch; }
+    .count-mode .board { --clues: clamp(111px, 36cqw, 146px); }
     .board-wrap { grid-column: 1; grid-row: 2 / 4; padding: 4px; }
     .board { --tile: min(44px, 7vw, calc((100dvh - 114px) / 6)); }
     .guess-tools { grid-column: 2; grid-row: 2; align-self: end; }
@@ -286,7 +316,10 @@
   <div class="calculator-wordmark" id="calculator-wordmark" aria-hidden="true" hidden>Calculator</div>
   <p class="tagline">Guess the hidden <b>5-letter word</b> in <b>6 tries</b>.</p>
   <button class="play-btn" id="btn-play">Play</button>
-  <button class="secondary-btn" id="btn-battle" data-battle-title>Wordle Battle</button>
+  <div class="home-row">
+    <button class="secondary-btn" id="btn-battle" data-battle-title>Wordle Battle</button>
+    <button class="secondary-btn" id="btn-count">Wordle500</button>
+  </div>
   <div class="home-row">
     <button class="secondary-btn" id="home-help">How to play</button>
     <button class="secondary-btn" id="home-stats">Statistics</button>
@@ -344,16 +377,27 @@
   <div class="modal help">
     <button class="icon-btn close" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button>
     <h2>How to play</h2>
-    <p>Guess the word in 6 tries. Each guess must be a valid 5-letter word. After each guess, the tiles change color to show how close you were.</p>
-    <div class="ex"><div class="tile correct">C</div><div class="tile">R</div><div class="tile">A</div><div class="tile">N</div><div class="tile">E</div></div>
-    <p><b>C</b> is in the word and in the correct spot.</p>
-    <div class="ex"><div class="tile">P</div><div class="tile present">I</div><div class="tile">L</div><div class="tile">O</div><div class="tile">T</div></div>
-    <p><b>I</b> is in the word but in the wrong spot.</p>
-    <div class="ex"><div class="tile">V</div><div class="tile">A</div><div class="tile">G</div><div class="tile absent">U</div><div class="tile">E</div></div>
-    <p><b>U</b> is not in the word anywhere.</p>
+    <div id="classic-help">
+      <p>Guess the word in 6 tries. Each guess must be a valid 5-letter word. After each guess, the tiles change color to show how close you were.</p>
+      <div class="ex"><div class="tile correct">C</div><div class="tile">R</div><div class="tile">A</div><div class="tile">N</div><div class="tile">E</div></div>
+      <p><b>C</b> is in the word and in the correct spot.</p>
+      <div class="ex"><div class="tile">P</div><div class="tile present">I</div><div class="tile">L</div><div class="tile">O</div><div class="tile">T</div></div>
+      <p><b>I</b> is in the word but in the wrong spot.</p>
+      <div class="ex"><div class="tile">V</div><div class="tile">A</div><div class="tile">G</div><div class="tile absent">U</div><div class="tile">E</div></div>
+      <p><b>U</b> is not in the word anywhere.</p>
+    </div>
+    <div id="count-help">
+      <h2>Wordle500</h2>
+      <p>Find a five-letter word in eight guesses. The answer has five different letters. Each row gives you three totals.</p>
+      <p><b>Exact</b> counts letters in the right spot. <b>Moved</b> counts matches in other spots. <b>Out</b> counts everything else, including extra copies of a letter.</p>
+      <p>With <b>PLANT</b> as the answer, <b>PLATE</b> scores <b>3 · 1 · 1</b>. P, L and A match exactly, T moved and E is out. Aim for <b>5 · 0 · 0</b>.</p>
+      <p>Tap a letter in a past guess to highlight it across rows. Tap it again to clear. In Hard mode, each guess must fit all previous totals.</p>
+    </div>
     <p>Tap a tile to replace its letter or use Backspace to clear it. Tap <b>Voice</b> once, then say a word or spell it, like “C R A N E.” For a tricky letter, say “B as in banana.” With people talking nearby, say “guess lover” to mark your word. Tap a tile first to replace its letter. Press Enter for each word, or turn on auto-submit in Settings. Voice mode stays active between guesses. If your phone pauses the microphone, tap <b>Resume mic</b>. Tap <b>Stop voice</b> to finish.</p>
-    <p style="color:var(--muted)">Hit <b>Play</b> any time for a new random word — there's no daily limit.</p>
-    <p style="color:var(--muted)">In <b data-battle-title>Wordle Battle</b>, enter the same battle number as a friend and compare how many guesses you each took.</p>
+    <div id="classic-tips">
+      <p style="color:var(--muted)">Hit <b>Play</b> any time for a new random word — there's no daily limit.</p>
+      <p style="color:var(--muted)">In <b data-battle-title>Wordle Battle</b>, enter the same battle number as a friend and compare how many guesses you each took.</p>
+    </div>
   </div>
 </div>
 
@@ -362,7 +406,7 @@
   <div class="modal">
     <button class="icon-btn close" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button>
     <h2>Settings</h2>
-    <div class="setting"><div><b>Hard mode</b><small>Any revealed hints must be used in later guesses</small></div>
+    <div class="setting"><div><b>Hard mode</b><small id="hard-help">Any revealed hints must be used in later guesses</small></div>
       <label class="switch"><input type="checkbox" id="set-hard"><span class="slider"></span></label></div>
     <div class="setting"><div><b>Light theme</b><small>Switch to a bright color scheme</small></div>
       <label class="switch"><input type="checkbox" id="set-light"><span class="slider"></span></label></div>
@@ -377,7 +421,7 @@
     <div class="setting"><div><b id="nsfw-label">NSFW</b><small id="nsfw-help">Allow swear words and slurs as answers in new solo games</small></div>
       <label class="switch"><input type="checkbox" id="set-nsfw" aria-labelledby="nsfw-label" aria-describedby="nsfw-help"><span class="slider"></span></label></div>
     <div class="setting"><div><b>Word bank</b><small id="bank-info"></small></div></div>
-    <button class="danger" id="reset-stats">Reset statistics</button>
+    <button class="danger" id="reset-stats">Reset all statistics</button>
   </div>
 </div>
 
@@ -448,15 +492,20 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
 };
-const defaultStats = { played: 0, wins: 0, streak: 0, maxStreak: 0, dist: [0,0,0,0,0,0] };
-let stats = Object.assign({}, defaultStats, store.get('wordle.stats', {}));
+function newStats(rows) {
+  return { played: 0, wins: 0, streak: 0, maxStreak: 0, dist: Array(rows).fill(0) };
+}
+let stats = Object.assign(newStats(6), store.get('wordle.stats', {}));
+let countStats = Object.assign(newStats(8), store.get('wordle500.stats', {}));
 let settings = Object.assign({ hard: false, light: false, cb: false, nsfw: false, incognito: false, voiceAutoSubmit: false }, store.get('wordle.settings', {}));
 settings.voiceEngine ??= settings.preferLocalVoice ? 'local' : 'auto';
 delete settings.preferLocalVoice;
 let recent = store.get('wordle.recent', []);
 
 /* ======== State ======== */
-const ROWS = 6, COLS = 5;
+const COLS = 5;
+let countMode = false, trackedLetter = '';
+function guessLimit() { return countMode ? 8 : 6; }
 let answer = '', guesses = [], current = Array(COLS).fill(''), over = true, busy = false, keyState = {};
 let selectedColumn = null, voiceSession = null;
 let localVoice = null, localVoiceLoad = null, useLocalVoice = false, savedModel = null;
@@ -474,8 +523,16 @@ function battleTitle() {
   return settings.incognito ? 'Battle' : 'Wordle Battle';
 }
 
+function updateTitle() {
+  const counting = countMode && $('#game').classList.contains('active');
+  document.title = settings.incognito ? 'Calculator' : counting ? 'Wordle500' : 'Wordle';
+  $('#page-title').textContent = settings.incognito ? 'Calculator' : document.title.toUpperCase();
+  $('#hard-help').textContent = counting ? 'Each guess must fit all previous totals' : 'Any revealed hints must be used in later guesses';
+}
+
 function show(screen) {
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === screen));
+  updateTitle();
   if (screen === 'home') { cancelVoice(); renderHome(); }
   else focusGame();
 }
@@ -484,13 +541,27 @@ function focusGame() { $('#game').focus({ preventScroll: true }); }
 
 function buildBoard() {
   boardEl.innerHTML = '';
-  for (let r = 0; r < ROWS; r++) {
+  $('#game').classList.toggle('count-mode', countMode);
+  if (countMode) {
+    const heading = document.createElement('div');
+    heading.className = 'count-heading';
+    heading.innerHTML = '<strong>Goal &nbsp; 5 · 0 · 0</strong><div class="counts"><span>Exact</span><span>Moved</span><span>Out</span></div>';
+    boardEl.appendChild(heading);
+  }
+  for (let r = 0; r < guessLimit(); r++) {
     const row = document.createElement('div'); row.className = 'row';
     for (let c = 0; c < COLS; c++) {
       const tile = document.createElement('button');
       tile.type = 'button'; tile.className = 'tile'; tile.disabled = true; tile.dataset.column = c;
       tile.setAttribute('aria-hidden', 'true');
       row.appendChild(tile);
+    }
+    if (countMode) {
+      const counts = document.createElement('div');
+      counts.className = 'counts';
+      counts.setAttribute('role', 'status');
+      counts.innerHTML = '<span></span><span></span><span></span>';
+      row.appendChild(counts);
     }
     boardEl.appendChild(row);
   }
@@ -520,7 +591,7 @@ function soloAnswers() {
 }
 
 function pickWord() {
-  const answers = soloAnswers();
+  const answers = countMode ? soloAnswers().filter(word => new Set(word).size === COLS) : soloAnswers();
   const avoid = new Set(recent);
   let pool = answers.filter(w => !avoid.has(w));
   if (!pool.length) { recent = []; pool = answers; }
@@ -540,11 +611,13 @@ function battleWord(seed) {
   return NSFW_ANSWERS.has(word) ? STANDARD_ANSWERS[value % STANDARD_ANSWERS.length] : word;
 }
 
-function newGame(seed = null) {
+function newGame(seed = null, counting = false) {
   cancelVoice();
   clearTimeout(guessTimer);
   clearTimeout(resultTimer);
   battleSeed = seed;
+  countMode = counting;
+  trackedLetter = '';
   answer = seed === null ? pickWord() : battleWord(seed);
   guesses = []; current.fill(''); selectedColumn = null; over = false; busy = false; keyState = {};
   $('#game-battle').hidden = seed === null;
@@ -553,7 +626,7 @@ function newGame(seed = null) {
   updateVoiceButton();
 }
 
-function rowEl(i) { return boardEl.children[i]; }
+function rowEl(i) { return boardEl.children[i + (countMode ? 1 : 0)]; }
 
 function canEditGuess() {
   return !over && !busy && $('#game').classList.contains('active') && !$('.overlay.open');
@@ -561,7 +634,7 @@ function canEditGuess() {
 
 function renderCurrent() {
   const preview = voiceSession?.preview;
-  [...rowEl(guesses.length).children].forEach((tile, i) => {
+  rowEl(guesses.length).querySelectorAll('.tile').forEach((tile, i) => {
     const letter = preview ? preview[i] : current[i];
     const selected = !preview && i === selectedColumn;
     tile.disabled = false;
@@ -585,7 +658,39 @@ function score(guess, target) {
   return res;
 }
 
+function totals(result) {
+  return ['correct', 'present', 'absent'].map(state => result.filter(value => value === state).length);
+}
+
+function showTotals(row, result) {
+  const values = totals(result);
+  const counts = row.querySelector('.counts');
+  counts.setAttribute('aria-label', `${values[0]} exact, ${values[1]} moved, ${values[2]} out`);
+  [...counts.children].forEach((cell, i) => { cell.textContent = values[i]; });
+  row.querySelectorAll('.tile').forEach(tile => {
+    tile.disabled = false;
+    tile.classList.add('recorded');
+    tile.setAttribute('aria-label', `Highlight ${tile.textContent.toUpperCase()}`);
+  });
+  highlightLetter(trackedLetter);
+}
+
+function highlightLetter(letter) {
+  trackedLetter = letter;
+  for (const tile of boardEl.querySelectorAll('.recorded')) {
+    const matched = tile.textContent === letter;
+    tile.classList.toggle('tracked', matched);
+    tile.setAttribute('aria-pressed', matched);
+  }
+  for (const key of kbEl.querySelectorAll('.key')) key.classList.toggle('tracked', key.dataset.key === letter);
+}
+
 function hardModeError(guess) {
+  if (countMode) {
+    // Only consult the counts already visible to the player.
+    const conflict = guesses.findIndex(g => totals(score(g, guess)).join() !== totals(score(g, answer)).join());
+    return conflict < 0 ? null : `Doesn’t fit the totals in row ${conflict + 1}`;
+  }
   for (const g of guesses) {
     const res = score(g, answer);
     for (let i = 0; i < COLS; i++) if (res[i] === 'correct' && guess[i] !== g[i])
@@ -610,14 +715,15 @@ function submit() {
 
   const res = score(guess, answer), row = rowEl(guesses.length);
   guesses.push(guess); current.fill(''); selectedColumn = null; busy = true;
-  if (guess === answer || guesses.length === ROWS) cancelVoice();
+  if (guess === answer || guesses.length === guessLimit()) cancelVoice();
   voiceButton.disabled = !voiceSession;
   if (voiceSession?.listening) voiceStatus.textContent = 'Listening for your next guess…';
   const FLIP = 320;
-  [...row.children].forEach((t, i) => {
+  row.querySelectorAll('.tile').forEach((t, i) => {
     t.disabled = true;
     t.classList.remove('selected');
     t.removeAttribute('aria-pressed');
+    if (countMode) return;
     setTimeout(() => {
       t.classList.add('flip');
       setTimeout(() => {
@@ -627,14 +733,16 @@ function submit() {
     }, i * FLIP);
   });
   guessTimer = setTimeout(() => {
-    updateKeys(guess, res); busy = false;
+    if (countMode) showTotals(row, res);
+    else updateKeys(guess, res);
+    busy = false;
     if (guess === answer) finish(true);
-    else if (guesses.length === ROWS) finish(false);
+    else if (guesses.length === guessLimit()) finish(false);
     else {
       renderCurrent();
       while (!busy && voiceSession?.pending.length) applyVoiceInput(voiceSession.pending.shift());
     }
-  }, (COLS - 1) * FLIP + 520);
+  }, countMode ? 220 : (COLS - 1) * FLIP + 520);
 }
 
 function updateKeys(guess, res) {
@@ -648,21 +756,22 @@ function updateKeys(guess, res) {
   });
 }
 
-const PRAISE = ['Genius', 'Magnificent', 'Impressive', 'Splendid', 'Great', 'Phew'];
+const PRAISE = ['Genius', 'Magnificent', 'Impressive', 'Splendid', 'Great', 'Phew', 'Well played', 'Just in time'];
 function finish(win) {
   over = true; lastWin = win; lastRows = guesses.length; lastHard = settings.hard;
   if (battleSeed === null) {
-    stats.played++;
+    const record = countMode ? countStats : stats;
+    record.played++;
     if (win) {
-      stats.wins++; stats.streak++; stats.maxStreak = Math.max(stats.maxStreak, stats.streak); stats.dist[lastRows - 1]++;
+      record.wins++; record.streak++; record.maxStreak = Math.max(record.maxStreak, record.streak); record.dist[lastRows - 1]++;
     } else {
-      stats.streak = 0;
+      record.streak = 0;
     }
-    store.set('wordle.stats', stats);
+    store.set(countMode ? 'wordle500.stats' : 'wordle.stats', record);
   }
   if (win) {
     toast(PRAISE[lastRows - 1]);
-    [...rowEl(lastRows - 1).children].forEach((t, i) => {
+    rowEl(lastRows - 1).querySelectorAll('.tile').forEach((t, i) => {
       setTimeout(() => { t.classList.remove('flip'); t.classList.add('bounce'); }, i * 100);
     });
   } else {
@@ -830,7 +939,7 @@ function acceptVoice(session, transcript = '') {
   }
   if (busy) {
     // Keep confirmed letters in order while the previous guess is revealing.
-    if (input && session.pending.length < (ROWS - guesses.length) * COLS) session.pending.push(input);
+    if (input && session.pending.length < (guessLimit() - guesses.length) * COLS) session.pending.push(input);
     return;
   }
   if (canEditGuess()) applyVoiceInput(input);
@@ -1120,7 +1229,17 @@ function toast(msg, ms = 1300) {
   $('#toasts').appendChild(t);
   setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 300); }, ms);
 }
-function openModal(id) { cancelVoice(); closeModals(); $(id).classList.add('open'); }
+function openModal(id) {
+  cancelVoice();
+  closeModals();
+  $(id).classList.add('open');
+  if (id === '#help-modal') {
+    const inGame = $('#game').classList.contains('active');
+    $('#classic-help').hidden = $('#classic-tips').hidden = inGame && countMode;
+    $('#count-help').hidden = inGame && !countMode;
+    $('#help-modal .modal').scrollTop = 0;
+  }
+}
 function closeModals() {
   const overlay = $('.overlay.open');
   if (!overlay) return;
@@ -1137,6 +1256,9 @@ function openBattle() {
 function openStats(afterGame = false) {
   const rb = $('#result-block'), actions = $('#modal-actions');
   const battleResult = afterGame && battleSeed !== null;
+  const counting = countMode && $('#game').classList.contains('active');
+  const record = counting ? countStats : stats;
+  $('#solo-stats h2').textContent = counting && !settings.incognito ? 'Wordle500 stats' : 'Statistics';
   $('#solo-stats').hidden = battleResult;
   $('#share-text').hidden = true;
   rb.innerHTML = ''; actions.innerHTML = '';
@@ -1147,17 +1269,17 @@ function openStats(afterGame = false) {
       <p class="result-sub">${lastWin ? `Solved in ${lastRows} ${lastRows === 1 ? 'guess' : 'guesses'}` : 'The word was'}</p>
       <div class="answer-reveal">${[...answer].map(c => `<span>${c}</span>`).join('')}</div>`;
   }
-  const pct = stats.played ? Math.round(stats.wins / stats.played * 100) : 0;
-  $('#stats-grid').innerHTML = [[stats.played,'Played'],[pct,'Win %'],[stats.streak,'Current Streak'],[stats.maxStreak,'Max Streak']]
+  const pct = record.played ? Math.round(record.wins / record.played * 100) : 0;
+  $('#stats-grid').innerHTML = [[record.played,'Played'],[pct,'Win %'],[record.streak,'Current Streak'],[record.maxStreak,'Max Streak']]
     .map(([v,l]) => `<div><b>${v}</b><small>${l}</small></div>`).join('');
-  const max = Math.max(1, ...stats.dist);
-  $('#dist').innerHTML = stats.dist.map((v, i) => `
+  const max = Math.max(1, ...record.dist);
+  $('#dist').innerHTML = record.dist.map((v, i) => `
     <div class="dist-row"><span class="n">${i+1}</span>
       <div class="dist-bar ${afterGame && lastWin && lastRows === i+1 ? 'hl' : ''}" style="width:${Math.max(7, v / max * 100)}%">${v}</div></div>`).join('');
 
   const play = document.createElement('button'); play.className = 'btn-primary';
   play.textContent = battleResult ? 'New battle' : 'Play again';
-  play.onclick = battleResult ? openBattle : () => newGame();
+  play.onclick = battleResult ? openBattle : () => newGame(null, counting);
   if (afterGame) {
     const share = document.createElement('button'); share.className = 'btn-ghost'; share.textContent = 'Share'; share.onclick = shareResult;
     actions.append(share, play);
@@ -1178,9 +1300,16 @@ function openStats(afterGame = false) {
 function shareResult(event) {
   const button = event.currentTarget;
   const map = { correct: '🟩', present: '🟨', absent: '⬛' };
-  const grid = guesses.map(g => score(g, answer).map(s => map[s]).join('')).join('\n');
-  const title = battleSeed === null ? 'Wordle' : `Wordle Battle #${battleSeed}`;
-  const text = `${title} ${lastWin ? lastRows : 'X'}/${ROWS}${lastHard ? '*' : ''}\n\n${grid}`;
+  const grid = guesses.map(g => {
+    const result = score(g, answer);
+    if (countMode) {
+      const [exact, moved, out] = totals(result);
+      return `🟩${exact} 🟨${moved} 🟥${out}`;
+    }
+    return result.map(s => map[s]).join('');
+  }).join('\n');
+  const title = countMode ? 'Wordle500' : battleSeed === null ? 'Wordle' : `Wordle Battle #${battleSeed}`;
+  const text = `${title} ${lastWin ? lastRows : 'X'}/${guessLimit()}${lastHard ? '*' : ''}\n\n${grid}`;
   const done = () => toast('Copied to clipboard');
   const fallbackCopy = () => {
     if (!button.isConnected || !$('#stats-modal').classList.contains('open')) return;
@@ -1209,15 +1338,17 @@ function renderHome() {
     ? `<div><b>${stats.played}</b><small>Played</small></div><div><b>${pct}%</b><small>Won</small></div><div><b>${stats.streak}</b><small>Streak</small></div>`
     : '';
   $('#mode-pill').textContent = settings.hard ? 'Hard mode is on' : '';
-  $('#btn-play').textContent = battleSeed === null && !over && guesses.length ? 'Resume' : 'Play';
+  $('#btn-play').textContent = !countMode && battleSeed === null && !over && guesses.length ? 'Resume' : 'Play';
+  const name = settings.incognito ? '500' : 'Wordle500';
+  $('#count-help h2').textContent = name;
+  $('#btn-count').textContent = countMode && !over ? 'Resume ' + name : name;
 }
 
 function applySettings() {
   document.body.classList.toggle('light', settings.light);
   document.body.classList.toggle('colorblind', settings.cb);
   document.body.classList.toggle('incognito', settings.incognito);
-  document.title = settings.incognito ? 'Calculator' : 'Wordle';
-  $('#page-title').textContent = settings.incognito ? 'Calculator' : 'WORDLE';
+  updateTitle();
   $('#calculator-wordmark').hidden = !settings.incognito;
   document.querySelectorAll('[data-battle-title]').forEach(el => { el.textContent = battleTitle(); });
   document.querySelector('meta[name=theme-color]').content = settings.light ? '#f7f7f5' : '#121214';
@@ -1248,7 +1379,13 @@ document.addEventListener('visibilitychange', () => {
 });
 boardEl.addEventListener('click', e => {
   const tile = e.target.closest('button.tile:enabled');
-  if (!tile || !canEditGuess()) return;
+  if (!tile) return;
+  if (tile.classList.contains('recorded')) {
+    highlightLetter(tile.textContent === trackedLetter ? '' : tile.textContent);
+    focusGame();
+    return;
+  }
+  if (!canEditGuess()) return;
   keepVoiceDraft();
   const column = Number(tile.dataset.column);
   selectedColumn = selectedColumn === column ? null : column;
@@ -1258,7 +1395,11 @@ boardEl.addEventListener('click', e => {
 kbEl.addEventListener('click', e => { const k = e.target.closest('.key'); if (k) { onKey(k.dataset.key); k.blur(); } });
 voiceButton.onclick = startVoice;
 
-$('#btn-play').onclick = () => { if (battleSeed === null && !over && guesses.length) show('game'); else newGame(); };
+$('#btn-count').onclick = () => {
+  if (countMode && !over) show('game');
+  else newGame(null, true);
+};
+$('#btn-play').onclick = () => { if (!countMode && battleSeed === null && !over && guesses.length) show('game'); else newGame(); };
 $('#btn-battle').onclick = openBattle;
 $('#battle-form').onsubmit = e => {
   e.preventDefault();
@@ -1280,17 +1421,22 @@ $('#set-hard').onchange = e => {
 };
 $('#set-light').onchange = e => { settings.light = e.target.checked; applySettings(); };
 $('#set-cb').onchange = e => { settings.cb = e.target.checked; applySettings(); };
-$('#set-incognito').onchange = e => { settings.incognito = e.target.checked; applySettings(); };
+$('#set-incognito').onchange = e => { settings.incognito = e.target.checked; applySettings(); renderHome(); };
 $('#set-voice-engine').onchange = e => { settings.voiceEngine = e.target.value; useLocalVoice = false; applySettings(); };
 $('#set-voice-auto-submit').onchange = e => { settings.voiceAutoSubmit = e.target.checked; applySettings(); };
 $('#set-nsfw').onchange = e => { settings.nsfw = e.target.checked; applySettings(); };
 $('#reset-stats').onclick = () => {
-  stats = JSON.parse(JSON.stringify(defaultStats)); store.set('wordle.stats', stats); renderHome(); toast('Statistics reset');
+  stats = newStats(6);
+  countStats = newStats(8);
+  store.set('wordle.stats', stats);
+  store.set('wordle500.stats', countStats);
+  renderHome();
+  toast('Statistics reset');
 };
 refreshSavedModel();
 applySettings();
 renderHome();
-if (!stats.played) setTimeout(() => {
+if (!stats.played && !countStats.played) setTimeout(() => {
   if ($('#home').classList.contains('active') && !document.querySelector('.overlay.open')) openModal('#help-modal');
 }, 400);
 </script>

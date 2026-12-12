@@ -6,8 +6,10 @@ Guess the hidden 5-letter word in 6 tries. Every time you hit **Play** you get a
 
 For **Wordle Battle**, pick a number from 1 to 9,999,999 and have a friend enter the same number. You'll both get the same word. Compare scores to see who solved it in fewer guesses. Use **Share** after a game to copy your `3/6`-style score and the colored square grid. Battle results include the battle number.
 
-- Both modes accept 12,713 guesses, including five-letter profanity and slurs
-- Battle and default solo play use the standard list of 1,685 answers. Enable **NSFW** in Settings to allow the expanded list of 1,922 answers in new solo games.
+**Wordle500** gives you eight guesses at a random word with five distinct letters. Each row shows three counts. Exact means right letter and position, Moved means right letter in another spot, and Out counts unmatched letters. Aim for 5 · 0 · 0. Tap a letter in a past guess to track it across rows. Hard mode requires guesses to fit all previous totals. Wordle500 has its own statistics and shares only counts.
+
+- All modes accept 12,713 guesses, including five-letter profanity and slurs
+- Battle and default solo play use the standard list of 1,685 answers. Enable **NSFW** in Settings to allow the expanded list of 1,922 answers in new solo games. Wordle500 draws from the same selected pool and excludes answers with repeated letters.
 - On-screen keyboard for phones, plus physical keyboard support
 - Tap a tile in the current row to replace that letter or clear it with Backspace
 - Tap **Voice** once and say a word or spell it aloud, one letter at a time or several together (“C R A N E”). Say “letter B” or “B as in banana” for a single letter. The listening message shows tentative letters while the tiles keep your entered spelling. Say “guess” followed by a whole word to replace a partial spelling. Tap a tile before speaking to replace its letter. Press Enter to submit a filled guess, or say a replacement. **Voice mode active** stays visible between turns, including while you think or edit a guess. With background conversation, end your phrase with **guess** and the word (for example, “guess lover”). Browser voice reconnects after each word. Local voice keeps one microphone stream open across guesses. If the phone requires a tap, use **Resume mic**. Tap **Stop voice** to finish.
