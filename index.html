@@ -256,8 +256,21 @@
   .btn-ghost { background: transparent; color: var(--text); border: 1.5px solid var(--border-filled) !important; }
   .dict-link { display: block; text-align: center; margin-top: 14px; color: var(--muted); font-size: 13px; }
 
+  .battle-tabs {
+    display: flex; padding: 4px; gap: 4px; border-radius: 12px; background: var(--bg);
+    border: 1px solid var(--border);
+  }
+  .battle-tabs button {
+    flex: 1 0 auto; background: transparent; color: var(--muted); min-height: 44px;
+    border: none; border-radius: 8px; font-size: clamp(13px, 3.8vw, 15px); font-weight: 700;
+  }
+  .battle-tabs button[aria-selected="true"] {
+    background: var(--panel); color: var(--text); box-shadow: inset 0 0 0 2px var(--correct);
+  }
+  .battle-tabs button:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+  #battle-modal [role="tabpanel"] { margin: 12px 0 18px; text-align: center; font-size: 14px; }
   .battle-form { display: grid; gap: 10px; }
-  .battle-form p { margin: 0 0 4px; color: var(--muted); line-height: 1.5; }
+  .battle-form p { margin: 0 0 4px; color: var(--muted); font-size: 15px; line-height: 1.45; }
   .battle-form label { font-size: 15px; font-weight: 700; }
   .battle-form input, .share-text {
     width: 100%; padding: 12px; border: 1px solid var(--border-filled); border-radius: var(--radius);
@@ -266,6 +279,7 @@
   .battle-form .btn-primary { padding: 14px; border: none; border-radius: 999px; font-size: 16px; font-weight: 700; }
   .share-text:not([hidden]) { display: block; margin-top: 12px; resize: vertical; }
   #battle-modal .close { font-size: 24px; }
+  #result-block h2 { margin-inline: 18px; text-wrap: balance; }
 
   .help p, .help li { font-size: 15px; line-height: 1.5; }
   .help ul { padding-left: 20px; }
@@ -337,7 +351,7 @@
 
 <!-- Game screen -->
 <section class="screen" id="game" tabindex="-1">
-  <p class="battle-label" id="game-battle" hidden><span data-battle-title>Wordle Battle</span> <span id="game-battle-number"></span></p>
+  <p class="battle-label" id="game-battle" hidden></p>
   <div class="board-wrap"><div class="board" id="board"></div></div>
   <div class="guess-tools">
     <button class="voice-btn" id="btn-voice" type="button" disabled>Voice</button>
@@ -354,10 +368,16 @@
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="battle-title">
     <button class="icon-btn close" data-close aria-label="Close">×</button>
     <h2 id="battle-title" data-battle-title>Wordle Battle</h2>
+    <div class="battle-tabs" role="tablist" aria-label="Battle mode">
+      <button type="button" role="tab" id="battle-standard" aria-selected="true" aria-controls="standard-rules">Standard Wordle</button>
+      <button type="button" role="tab" id="battle-count" aria-selected="false" aria-controls="count-rules" tabindex="-1">Wordle500</button>
+    </div>
+    <div role="tabpanel" id="standard-rules" aria-labelledby="battle-standard">6 guesses · Color clues on each tile</div>
+    <div role="tabpanel" id="count-rules" aria-labelledby="battle-count" hidden>8 guesses · Exact, Moved, Out</div>
     <form class="battle-form" id="battle-form">
-      <p id="battle-instructions">Pick a number from 1 to 9,999,999. Your friends can enter the same number to get the same word. Solve it in the fewest guesses to win.</p>
+      <p id="battle-instructions">Match your friend’s mode and number. Solve it in fewer guesses to win.</p>
       <label for="battle-seed">Battle number</label>
-      <input id="battle-seed" type="number" inputmode="numeric" min="1" max="9999999" step="1" required aria-describedby="battle-instructions">
+      <input id="battle-seed" type="number" inputmode="numeric" min="1" max="9999999" step="1" placeholder="1 to 9,999,999" required aria-describedby="battle-instructions">
       <button class="btn-primary" type="submit">Start battle</button>
     </form>
   </div>
@@ -403,8 +423,8 @@
     <p>Tap a tile to replace its letter or use Backspace to clear it. Tap <b>Voice</b> once, then say a word or spell it, like “C R A N E.” For a tricky letter, say “B as in banana.” With people talking nearby, say “guess lover” to mark your word. Tap a tile first to replace its letter. Press Enter for each word, or turn on auto-submit in Settings. Voice mode stays active between guesses. If your phone pauses the microphone, tap <b>Resume mic</b>. Tap <b>Stop voice</b> to finish.</p>
     <div id="classic-tips">
       <p style="color:var(--muted)">Hit <b>Play</b> any time for a new random word — there's no daily limit.</p>
-      <p style="color:var(--muted)">In <b data-battle-title>Wordle Battle</b>, enter the same battle number as a friend and compare how many guesses you each took.</p>
     </div>
+    <p style="color:var(--muted)">In <b data-battle-title>Wordle Battle</b>, choose the same mode and battle number as a friend to get the same word. Whoever solves it in fewer guesses wins.</p>
   </div>
 </div>
 
@@ -511,6 +531,8 @@ let recent = store.get('wordle.recent', []);
 
 /* ======== State ======== */
 const COLS = 5;
+const hasDistinctLetters = word => new Set(word).size === COLS;
+const COUNT_BATTLE_ANSWERS = STANDARD_ANSWERS.filter(hasDistinctLetters);
 let countMode = false;
 function guessLimit() { return countMode ? 8 : 6; }
 let answer = '', guesses = [], current = Array(COLS).fill(''), over = true, busy = false, keyState = {};
@@ -524,10 +546,12 @@ let guessTimer, resultTimer;
 const $ = s => document.querySelector(s);
 const boardEl = $('#board'), kbEl = $('#keyboard');
 const battleInput = $('#battle-seed');
+const battleTabs = [...document.querySelectorAll('.battle-tabs [role="tab"]')];
 const voiceButton = $('#btn-voice'), voiceStatus = $('#voice-status');
 
-function battleTitle() {
-  return settings.incognito ? 'Battle' : 'Wordle Battle';
+function gameLabel(incognito = false) {
+  const name = incognito ? (countMode ? '500' : '') : (countMode ? 'Wordle500' : 'Wordle');
+  return battleSeed === null ? name : `${name} Battle #${battleSeed}`.trim();
 }
 
 function updateTitle() {
@@ -598,7 +622,7 @@ function soloAnswers() {
 }
 
 function pickWord() {
-  const answers = countMode ? soloAnswers().filter(word => new Set(word).size === COLS) : soloAnswers();
+  const answers = countMode ? soloAnswers().filter(hasDistinctLetters) : soloAnswers();
   const avoid = new Set(recent);
   let pool = answers.filter(w => !avoid.has(w));
   if (!pool.length) { recent = []; pool = answers; }
@@ -608,12 +632,13 @@ function pickWord() {
   return w;
 }
 
-function battleWord(seed) {
-  // Keep the published mapping for Battle numbers with standard answers.
-  const wordCount = 1922;
+function battleWord(seed, counting = false) {
   let hash = Math.imul(seed ^ (seed >>> 16), 0x85ebca6b);
   hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35);
   const value = (hash ^ (hash >>> 16)) >>> 0;
+  if (counting) return COUNT_BATTLE_ANSWERS[value % COUNT_BATTLE_ANSWERS.length];
+  // Keep the published mapping for standard Battle numbers.
+  const wordCount = 1922;
   const word = ANSWERS[value % wordCount];
   return NSFW_ANSWERS.has(word) ? STANDARD_ANSWERS[value % STANDARD_ANSWERS.length] : word;
 }
@@ -624,10 +649,10 @@ function newGame(seed = null, counting = false) {
   clearTimeout(resultTimer);
   battleSeed = seed;
   countMode = counting;
-  answer = seed === null ? pickWord() : battleWord(seed);
+  answer = seed === null ? pickWord() : battleWord(seed, counting);
   guesses = []; current.fill(''); selectedColumn = null; over = false; busy = false; keyState = {};
   $('#game-battle').hidden = seed === null;
-  $('#game-battle-number').textContent = seed === null ? '' : `#${seed}`;
+  $('#game-battle').textContent = seed === null ? '' : gameLabel(settings.incognito);
   buildBoard(); buildKeyboard(); renderCurrent(); closeModals(); show('game');
   updateVoiceButton();
 }
@@ -1258,10 +1283,35 @@ function closeModals() {
   if ($('#game').classList.contains('active')) focusGame();
 }
 
+function countTabSelected() {
+  return $('#battle-count').getAttribute('aria-selected') === 'true';
+}
+
+function canResumeBattle() {
+  return !over && battleSeed === battleInput.valueAsNumber && countMode === countTabSelected();
+}
+
+function updateBattleButton() {
+  $('#battle-form button').textContent = canResumeBattle() ? 'Resume battle' : 'Start battle';
+}
+
+function selectBattleTab(selected) {
+  for (const tab of battleTabs) {
+    const active = tab === selected;
+    tab.setAttribute('aria-selected', active);
+    tab.tabIndex = active ? 0 : -1;
+    document.getElementById(tab.getAttribute('aria-controls')).hidden = !active;
+  }
+  updateBattleButton();
+}
+
 function openBattle() {
   battleInput.value = !over && battleSeed !== null ? battleSeed : '';
+  const tab = battleSeed !== null && countMode ? $('#battle-count') : $('#battle-standard');
+  selectBattleTab(tab);
   openModal('#battle-modal');
-  battleInput.focus();
+  if (matchMedia('(pointer: coarse)').matches) tab.focus();
+  else battleInput.focus();
 }
 
 function openStats(afterGame = false) {
@@ -1275,7 +1325,7 @@ function openStats(afterGame = false) {
   rb.innerHTML = ''; actions.innerHTML = '';
   if (afterGame) {
     rb.innerHTML = `
-      ${battleResult ? `<h2><span data-battle-title>${battleTitle()}</span> #${battleSeed}</h2>` : ''}
+      ${battleResult ? `<h2>${gameLabel(settings.incognito)}</h2>` : ''}
       <p class="result-title">${lastWin ? PRAISE[lastRows - 1] + '!' : 'So close!'}</p>
       <p class="result-sub">${lastWin ? `Solved in ${lastRows} ${lastRows === 1 ? 'guess' : 'guesses'}` : 'The word was'}</p>
       <div class="answer-reveal">${[...answer].map(c => `<span>${c}</span>`).join('')}</div>`;
@@ -1319,8 +1369,7 @@ function shareResult(event) {
     }
     return result.map(s => map[s]).join('');
   }).join('\n');
-  const title = countMode ? 'Wordle500' : battleSeed === null ? 'Wordle' : `Wordle Battle #${battleSeed}`;
-  const text = `${title} ${lastWin ? lastRows : 'X'}/${guessLimit()}${lastHard ? '*' : ''}\n\n${grid}`;
+  const text = `${gameLabel()} ${lastWin ? lastRows : 'X'}/${guessLimit()}${lastHard ? '*' : ''}\n\n${grid}`;
   const done = () => toast('Copied to clipboard');
   const fallbackCopy = () => {
     if (!button.isConnected || !$('#stats-modal').classList.contains('open')) return;
@@ -1352,7 +1401,7 @@ function renderHome() {
   $('#btn-play').textContent = !countMode && battleSeed === null && !over && guesses.length ? 'Resume' : 'Play';
   const name = settings.incognito ? '500' : 'Wordle500';
   $('#count-help h2').textContent = name;
-  $('#btn-count').textContent = countMode && !over ? 'Resume ' + name : name;
+  $('#btn-count').textContent = countMode && battleSeed === null && !over ? 'Resume ' + name : name;
 }
 
 function applySettings() {
@@ -1361,7 +1410,10 @@ function applySettings() {
   document.body.classList.toggle('incognito', settings.incognito);
   updateTitle();
   $('#calculator-wordmark').hidden = !settings.incognito;
-  document.querySelectorAll('[data-battle-title]').forEach(el => { el.textContent = battleTitle(); });
+  document.querySelectorAll('[data-battle-title]').forEach(el => { el.textContent = settings.incognito ? 'Battle' : 'Wordle Battle'; });
+  $('#battle-standard').textContent = settings.incognito ? 'Standard' : 'Standard Wordle';
+  $('#battle-count').textContent = settings.incognito ? '500' : 'Wordle500';
+  if (battleSeed !== null) $('#game-battle').textContent = gameLabel(settings.incognito);
   document.querySelector('meta[name=theme-color]').content = settings.light ? '#f7f7f5' : '#121214';
   $('#set-hard').checked = settings.hard; $('#set-light').checked = settings.light; $('#set-cb').checked = settings.cb;
   $('#set-incognito').checked = settings.incognito;
@@ -1411,16 +1463,26 @@ kbEl.addEventListener('click', e => { const k = e.target.closest('.key'); if (k)
 voiceButton.onclick = startVoice;
 
 $('#btn-count').onclick = () => {
-  if (countMode && !over) show('game');
+  if (countMode && battleSeed === null && !over) show('game');
   else newGame(null, true);
 };
 $('#btn-play').onclick = () => { if (!countMode && battleSeed === null && !over && guesses.length) show('game'); else newGame(); };
 $('#btn-battle').onclick = openBattle;
+for (const tab of battleTabs) {
+  tab.onclick = () => selectBattleTab(tab);
+  tab.onkeydown = e => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault();
+    const next = e.key === 'Home' ? battleTabs[0] : e.key === 'End' ? battleTabs[1] : battleTabs.find(t => t !== tab);
+    selectBattleTab(next);
+    next.focus();
+  };
+}
+battleInput.oninput = updateBattleButton;
 $('#battle-form').onsubmit = e => {
   e.preventDefault();
-  const seed = battleInput.valueAsNumber;
-  if (!over && battleSeed === seed) { closeModals(); show('game'); }
-  else newGame(seed);
+  if (canResumeBattle()) { closeModals(); show('game'); }
+  else newGame(battleInput.valueAsNumber, countTabSelected());
 };
 $('#btn-home').onclick = () => { closeModals(); show('home'); };
 $('#btn-help').onclick = $('#home-help').onclick = () => openModal('#help-modal');

@@ -4,7 +4,7 @@ Guess the hidden 5-letter word in 6 tries. Every time you hit **Play** you get a
 
 **Play it here:** https://noahfgarrett.github.io/Wordle/
 
-For **Wordle Battle**, pick a number from 1 to 9,999,999 and have a friend enter the same number. You'll both get the same word. Compare scores to see who solved it in fewer guesses. Use **Share** after a game to copy your `3/6`-style score and the colored square grid. Battle results include the battle number.
+In **Wordle Battle**, choose **Standard Wordle** (6 guesses with colored tiles) or **Wordle500** (8 guesses with clue totals). Pick a number from 1 to 9,999,999. Friends who choose the same tab and number get the same word. Use **Share** after a game to compare scores. The result includes the mode, battle number, score and clues. Battles leave solo stats and streaks unchanged.
 
 **Wordle500** gives you eight guesses at a random word with five distinct letters. Each row shows three counts. Exact means right letter and position, Moved means right letter in another spot, and Out counts unmatched letters. Aim for 5 · 0 · 0. Tap a submitted tile to cycle through red, yellow, green, and clear. Each mark belongs to that tile alone. A guess with five misses turns red immediately. Five exact matches turn the row green and open the results. Hard mode requires guesses to fit all previous totals. Wordle500 has its own statistics and shares only counts.
 
