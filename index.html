@@ -205,8 +205,8 @@
   .key svg { width: 24px; height: 24px; fill: currentColor; }
   .key.correct { background: var(--correct); color: var(--correct-text, #fff); }
   .key.present { background: var(--present); color: #fff; }
-  .key.absent  { background: var(--absent);  color: #fff; opacity: .75; }
-  body.incognito .key.absent { opacity: 1; }
+  .key.absent, .key.used { background: var(--absent); color: #fff; opacity: .75; }
+  body.incognito .key.absent, body.incognito .key.used { opacity: 1; }
   .spacer { flex: .5; max-width: 22px; }
 
   /* ---------- Toast ---------- */
@@ -418,7 +418,7 @@
       <p>Find a five-letter word in eight guesses. The answer has five different letters. Each row gives you three totals.</p>
       <p><b>Exact</b> counts letters in the right spot. <b>Moved</b> counts matches in other spots. <b>Out</b> counts everything else, including extra copies of a letter.</p>
       <p>With <b>PLANT</b> as the answer, <b>PLATE</b> scores <b>3 · 1 · 1</b>. P, L and A match exactly, T moved and E is out. Aim for <b>5 · 0 · 0</b>.</p>
-      <p>Tap a tile in a past guess to mark it red, yellow, green, then clear it. Five Out turns the row red automatically. Five Exact turns it green and wins the game. In Hard mode, each guess must fit all previous totals.</p>
+      <p>Every letter you’ve guessed turns gray on the keyboard. You can still use it again. Tap a tile in a past guess to mark it red, yellow, green, then clear it. Five Out turns the row red automatically. Five Exact turns it green and wins the game. In Hard mode, each guess must fit all previous totals.</p>
     </div>
     <p>Tap a tile to replace its letter or use Backspace to clear it. Tap <b>Voice</b> once, then say a word or spell it, like “C R A N E.” For a tricky letter, say “B as in banana.” With people talking nearby, say “guess lover” to mark your word. Tap a tile first to replace its letter. Press Enter for each word, or turn on auto-submit in Settings. Voice mode stays active between guesses. If your phone pauses the microphone, tap <b>Resume mic</b>. Tap <b>Stop voice</b> to finish.</p>
     <div id="classic-tips">
@@ -761,7 +761,14 @@ function submit() {
       }, 250);
     }, i * FLIP);
   });
-  if (countMode) showTotals(row, res);
+  if (countMode) {
+    showTotals(row, res);
+    for (const letter of new Set(guess)) {
+      const key = kbEl.querySelector(`[data-key="${letter}"]`);
+      key.classList.add('used');
+      key.setAttribute('aria-label', `${letter.toUpperCase()}, already guessed`);
+    }
+  }
   guessTimer = setTimeout(() => {
     if (!countMode) updateKeys(guess, res);
     busy = false;
